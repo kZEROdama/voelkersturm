@@ -105,7 +105,7 @@ export function Game({ id, me, onBack }: { id: number; me: Me; onBack: () => voi
               {numbers && <span className="reslegend" title="Der farbige Ring um die Losnummer zeigt die Spezialität des Gebiets">{RES.map(k => <span key={k}><i style={{ boxShadow: `inset 0 0 0 3px ${RES_COLOR[k]}` }} />{RES_LABEL[k]}</span>)}</span>}
               {sailFrom && <span className="hint">Seetransport: Klicke eine Küste als Ziel an. <button className="link" onClick={stopSail}>Abbrechen</button></span>}
               {moveFrom && <span className="hint">Ziel wählen: Klicke ein Nachbargebiet von {MAP[moveFrom].name}. <button className="link" onClick={() => setMoveFrom(null)}>Abbrechen</button></span>}
-              {!moveFrom && !sailFrom && <span className="fine">Ziehen zum Verschieben, Mausrad zum Zoomen. Ab Zoom 2× erscheinen Zahlen und Truppen.</span>}
+              {!moveFrom && !sailFrom && <span className="fine">Ziehen dreht die Weltkugel, Mausrad oder Doppelklick zoomt. Beim Hineinzoomen erscheinen Zahlen, Truppen und Schiffe und werden grösser.</span>}
             </div>
             <div className="mapbox">
               <MapView view={view} selected={sailTo ?? sel} onSelect={select} moveFrom={moveFrom} sailFrom={sailFrom} showNumbers={numbers} focus={focus} />

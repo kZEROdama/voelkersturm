@@ -236,3 +236,6 @@ a.btn-brown { display: inline-flex; align-items: center; text-decoration: none; 
 .werk .pips span { flex: 1; height: 6px; border-radius: 2px; background: #26323f; }
 .werk .pips span.on { background: var(--gold); }
 .werk .wide { width: 100%; margin-top: 6px; }
+.mapctl input[type=range] { writing-mode: vertical-lr; direction: rtl; width: 34px; height: 120px; margin: 4px 0 0; accent-color: var(--gold); }
+.map.globe:active { cursor: grabbing; }
+.map.globe { background: #0a1118; }
