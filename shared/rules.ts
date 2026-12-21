@@ -1,0 +1,107 @@
+// Game rules and balance numbers. All values are first defaults and meant to be tuned by play testing.
+
+export const RES = ['holz', 'stein', 'eisen', 'getreide', 'nahrung', 'pferde', 'gold'] as const;
+export type Res = (typeof RES)[number];
+export type Stock = Record<Res, number>;
+export const RES_LABEL: Record<Res, string> = { holz: 'Holz', stein: 'Stein', eisen: 'Eisen', getreide: 'Getreide', nahrung: 'Nahrung', pferde: 'Pferde', gold: 'Gold' };
+export const RES_ICON: Record<Res, string> = { holz: '🌲', stein: '🪨', eisen: '⛏', getreide: '🌾', nahrung: '🐟', pferde: '🐎', gold: '💰' };
+
+export const UNITS = ['nah', 'fern', 'reit', 'bel'] as const;
+export type Unit = (typeof UNITS)[number];
+export type Troops = Record<Unit, number>;
+export const UNIT_LABEL: Record<Unit, string> = { nah: 'Nahkampf', fern: 'Fernkampf', reit: 'Reiterei', bel: 'Belagerung' };
+export const UNIT_ICON: Record<Unit, string> = { nah: '⚔️', fern: '🏹', reit: '🐎', bel: '🪨' };
+
+/** Confirmed combat rules: one power value per soldier. */
+export const KRAFT: Record<Unit, number> = { nah: 10, fern: 10, reit: 15, bel: 2 };
+/** "Stark gegen" ×1,5 when the enemy consists of more than half of that type. */
+export const STRONG_VS: Record<Unit, Unit | null> = { nah: 'reit', fern: 'nah', reit: 'fern', bel: null };
+export const COUNTER_BONUS = 1.5;
+/** Every Rathaus stage brings a better troop generation with +15 % power. */
+export const STAGE_POWER = 0.15;
+/** Territories per round. The slowest unit in an army sets the pace. */
+export const SPEED: Record<Unit, number> = { nah: 2, fern: 2, reit: 3, bel: 1 };
+export const LOSS_FACTOR = 0.3;
+export const MAX_BATTLE_ROUNDS = 3;
+export const SIEGE_BREAK = 5; // from 5 siege engines walls and fortress do not count
+
+export const TERRAIN_BONUS = { ebene: 0, wald: 0.2, gebirge: 0.4 } as const;
+export type Terrain = keyof typeof TERRAIN_BONUS;
+export const TERRAIN_LABEL: Record<Terrain, string> = { ebene: 'Ebene', wald: 'Wald', gebirge: 'Gebirge' };
+export const WALL_BONUS = 0.2;
+export const FORTRESS_BONUS = 0.4;
+
+export const UNIT_COST: Record<Unit, Partial<Stock>> = {
+  nah: { nahrung: 10, eisen: 5 },
+  fern: { nahrung: 8, holz: 8 },
+  reit: { nahrung: 15, pferde: 1, eisen: 8 },
+  bel: { holz: 60, stein: 10, eisen: 20 }
+};
+/** Unit names per Rathaus stage (I..XII), from the design document. */
+export const UNIT_NAMES: Record<Unit, string[]> = {
+  nah: ['Keulenkrieger', 'Speerträger', 'Schwertkämpfer', 'Legion', 'Langschwert', 'Hellebardiere', 'Pikenregiment', 'Musketiere', 'Linieninfanterie', 'Schützen', 'Infanterie', 'Spezialkräfte'],
+  fern: ['Steinschleuder', 'Bogenschützen', 'Kompositbogen', 'Schwere Bogenschützen', 'Wurfspeerträger', 'Langbogen', 'Armbrustregiment', 'Arkebusiere', 'Grenadiere', 'Maschinengewehr', 'Granatwerfer', 'Raketenwerfer'],
+  reit: ['Reiter', 'Reiter', 'Streitwagen', 'Streitwagen', 'Leichte Kavallerie', 'Ritter', 'Kürassiere', 'Dragoner', 'Husaren', 'Panzerwagen', 'Panzer', 'Kampfhubschrauber'],
+  bel: ['Rammbock', 'Rammbock', 'Rammbock', 'Katapult', 'Katapult', 'Tribok', 'Kanone', 'Kanone', 'Feldartillerie', 'Schwere Artillerie', 'Artillerie', 'Raketenartillerie']
+};
+export const STAGE_NAMES = ['Steinzeit', 'Bronzezeit', 'Eisenzeit', 'Antike', 'Frühmittelalter', 'Hochmittelalter', 'Renaissance', 'Zeitalter der Entdeckungen', 'Aufklärung', 'Industrialisierung', 'Moderne', 'Informationszeitalter'];
+export const ROMAN = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X', 'XI', 'XII'];
+/** Cost to build Rathaus stage n (2..12) and rounds it takes. */
+export function stageCost(n: number): { cost: Partial<Stock>; rounds: number } {
+  return { cost: { holz: n * 800, stein: n * 600, eisen: n * 240, gold: n * 700 }, rounds: n - 1 };
+}
+
+export type CityKind = 'dorf' | 'stadt' | 'hauptstadt';
+export const CITY_LABEL: Record<CityKind, string> = { dorf: 'Dorf', stadt: 'Stadt', hauptstadt: 'Hauptstadt' };
+export const CITY_CAP: Record<CityKind, number> = { dorf: 50, stadt: 200, hauptstadt: 500 };
+export const FORTRESS_CAP = 200;
+export const CITY_PROD: Record<CityKind, number> = { dorf: 1, stadt: 1.5, hauptstadt: 2 };
+export const TRAIN_PER_ROUND: Record<CityKind, number> = { dorf: 20, stadt: 60, hauptstadt: 120 };
+export const BARRACKS_TRAIN_BONUS = 0.5; // +50 % per Kaserne level above 1
+
+export type Building = 'kaserne' | 'mauer' | 'festung' | 'hafen' | 'stadtrechte';
+export const BUILDINGS: Record<Building, { label: string; text: string; max: number; minStage: number; cost: (lvl: number) => Partial<Stock>; rounds: (lvl: number) => number; needs?: CityKind[] }> = {
+  stadtrechte: { label: 'Stadtrechte', text: 'Macht aus dem Dorf eine Stadt: 200 Plätze, mehr Ernte, schnellere Ausbildung.', max: 1, minStage: 1, cost: () => ({ holz: 1500, stein: 1200, gold: 500 }), rounds: () => 3, needs: ['dorf'] },
+  kaserne: { label: 'Kaserne', text: 'Jede Stufe bildet 50 % mehr Soldaten pro Runde aus.', max: 3, minStage: 1, cost: l => ({ holz: 400 * l, stein: 300 * l, eisen: 200 * l }), rounds: l => l, needs: ['stadt', 'hauptstadt'] },
+  mauer: { label: 'Stadtmauer', text: '+20 % Verteidigung. Ab 5 Belagerungsgeräten wirkungslos.', max: 1, minStage: 2, cost: () => ({ stein: 2000, holz: 500 }), rounds: () => 3 },
+  festung: { label: 'Festung', text: '+40 % Verteidigung und 200 Plätze mehr.', max: 1, minStage: 6, cost: () => ({ stein: 4000, eisen: 1500, gold: 1000 }), rounds: () => 5, needs: ['stadt', 'hauptstadt'] },
+  hafen: { label: 'Hafen', text: 'Erlaubt Truppen, übers Meer in benachbarte Küstengebiete zu fahren.', max: 1, minStage: 2, cost: () => ({ holz: 1200, stein: 600 }), rounds: () => 2 }
+};
+
+/** Harvest per territory and round: 400 units split by the territory's weights; full harvest on a drawn number, otherwise 30 %. */
+export const HARVEST_BASE = 400;
+export const HARVEST_MISS = 0.3;
+export const START_STOCK: Stock = { holz: 1500, stein: 1200, eisen: 800, getreide: 1000, nahrung: 1500, pferde: 60, gold: 1500 };
+export const STORAGE_CAP = 30000;
+
+/** Neutral garrisons: soldiers per territory size class. */
+export const NEUTRAL_PER_SIZE = 25;
+
+export const MAX_PLAYERS = 10;
+export const MAX_ALLIANCE = 4;
+export const GENERALS_START = 4;
+export const GENERALS_MAX = 10;
+export const generals = (cities: number) => Math.min(GENERALS_MAX, GENERALS_START + Math.floor(cities / 3));
+
+export type Mode = 'normal' | 'fast';
+export const MODE: Record<Mode, { label: string; roundMs: number; allianceLockRound: number; inactiveMs: number }> = {
+  normal: { label: 'Normalwelt', roundMs: 12 * 3600_000, allianceLockRound: 14, inactiveMs: 4 * 24 * 3600_000 },
+  fast: { label: 'Schnellwelt', roundMs: 5 * 60_000, allianceLockRound: 6, inactiveMs: 3 * 5 * 60_000 }
+};
+/** Normal worlds end their rounds at 08:00 and 20:00 Swiss time. */
+export const NORMAL_ROUND_HOURS = [8, 20];
+export const TIMEZONE = 'Europe/Zurich';
+
+export type MissionType = 'land' | 'staedte' | 'allianz' | 'kontinente';
+export const MISSIONS: Record<MissionType, { icon: string; title: string; goal: string; text: string }> = {
+  staedte: { icon: '🔥', title: 'Städtezerstörer', goal: 'Zerstöre 12 Städte deiner Gegner.', text: 'Erobern und schleifen: Die Stadt wird zur Ruine, das Gebiet bleibt dir. In kleineren Welten 2 Städte pro Gegner.' },
+  allianz: { icon: '🛡️', title: 'Allianzbrecher', goal: 'Vernichte eine gegnerische Allianz.', text: 'Egal welche: Erfüllt, sobald kein Mitglied einer gegnerischen Allianz mehr eine Stadt hat. Der Sieg zählt für deine ganze Allianz.' },
+  kontinente: { icon: '🌍', title: 'Kontinente', goal: 'Erobere allein 3 Kontinente oder als Allianz 5.', text: 'Ein Kontinent zählt, wenn dir (oder deiner Allianz) jedes seiner Gebiete gehört. Inseln zählen zu ihrem Kontinent.' },
+  land: { icon: '🗺️', title: 'Landziel', goal: 'Halte 75 % der Welt.', text: 'Drei Viertel aller Gebiete, egal wo.' }
+};
+export const LAND_GOAL = 0.75;
+export const CITY_GOAL = 12;
+export const CONTINENTS: Record<string, string> = { europa: 'Europa', asien: 'Asien', afrika: 'Afrika', nordamerika: 'Nordamerika', suedamerika: 'Südamerika', ozeanien: 'Ozeanien' };
+
+export const PLAYER_COLORS = ['#4fd1c1', '#e07a3f', '#a5596f', '#5b7fb0', '#6f9a5c', '#b8875a', '#8a73b5', '#b06aa8', '#8fa7e8', '#2b8f98'];
+export const RETREAT_OPTIONS = [0, 30, 50, 70];

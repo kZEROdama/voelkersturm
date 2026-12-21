@@ -1,0 +1,114 @@
+import { useState } from 'react';
+import type { View } from './api';
+import { MAP } from '../../shared/map';
+import { BUILDINGS, CITY_LABEL, CONTINENTS, FORTRESS_BONUS, RES, RES_ICON, SIEGE_BREAK, TERRAIN_BONUS, TERRAIN_LABEL, UNITS, UNIT_COST, UNIT_ICON, UNIT_LABEL, UNIT_NAMES, WALL_BONUS, ROMAN, HARVEST_BASE, HARVEST_MISS, CITY_PROD } from '../../shared/rules';
+import type { Building, Troops, Unit } from '../../shared/rules';
+import { combatRound, costText, stageMult } from '../../shared/engine';
+import type { Order } from '../../shared/types';
+import { fmt } from './util';
+
+const sum = (t: Partial<Troops> | null) => (t ? UNITS.reduce((s, u) => s + (t[u] || 0), 0) : 0);
+
+export function TerritoryPanel({ view, id, send, moveFrom, setMoveFrom }: { view: View; id: string; send: (o: Order) => Promise<boolean>; moveFrom: string | null; setMoveFrom: (id: string | null) => void }) {
+  const m = MAP[id], t = view.territories[id], me = view.me;
+  const owner = view.players.find(p => p.id === t.owner);
+  const mine = !!me && t.owner === me.id;
+  const [unit, setUnit] = useState<Unit>('nah');
+  const [n, setN] = useState(20);
+  const free = t.capacity - sum(t.troops) - sum(t.training);
+  const trainLeft = t.trainLimit - sum(t.training);
+  const hitHarvest = (k: string, hit: boolean) => Math.round(HARVEST_BASE * (hit ? 1 : HARVEST_MISS) * CITY_PROD[t.ruin ? 'dorf' : t.city] * (m.weights[k] || 0) / 100);
+
+  if (moveFrom && moveFrom !== id) return <MoveDialog view={view} from={moveFrom} to={id} send={send} close={() => setMoveFrom(null)} />;
+
+  return (
+    <div className="panel">
+      <div className="row-between"><h2 className="serif">{m.name}</h2>{owner && <span className="chip" style={{ borderColor: owner.color }}>{owner.realm}</span>}</div>
+      <p className="fine">{CITY_LABEL[t.city]}{t.ruin ? ' (Ruine)' : ''} · {TERRAIN_LABEL[m.terrain]}{TERRAIN_BONUS[m.terrain] ? ` (+${TERRAIN_BONUS[m.terrain] * 100} % Verteidigung)` : ''} · {CONTINENTS[m.continent]}{m.coastal ? ' · Küste' : ''} · Losnummer <b>{t.number}</b></p>
+      <div className="harvest">
+        {RES.map(k => <div key={k} title={`${k}: ${hitHarvest(k, false)} pro Runde, ${hitHarvest(k, true)} wenn die ${t.number} gezogen wird`}><span>{RES_ICON[k]}</span><b>{hitHarvest(k, false)}</b><small>/{hitHarvest(k, true)}</small></div>)}
+      </div>
+      <h3>Truppen</h3>
+      {t.troops ? (
+        <div className="troops">{UNITS.map(u => <div key={u}><span>{UNIT_ICON[u]} {UNIT_LABEL[u]}</span><b>{fmt(t.troops![u])}</b>{t.training[u] ? <small> +{t.training[u]}</small> : null}</div>)}</div>
+      ) : <p className="fine">Unbekannt: Hier hast du keine Späher in der Nähe.</p>}
+      {Object.keys(t.buildings).length > 0 && <p className="fine">Gebäude: {(Object.keys(t.buildings) as Building[]).map(b => BUILDINGS[b].label + (BUILDINGS[b].max > 1 ? ' ' + t.buildings[b] : '')).join(', ')}</p>}
+      {mine && t.jobs.length > 0 && <p className="fine">Im Bau: {t.jobs.map(j => (j.kind === 'stage' ? `Rathaus ${ROMAN[j.level - 1]}` : BUILDINGS[j.building!].label) + ` (noch ${j.left} ${j.left === 1 ? 'Runde' : 'Runden'})`).join(', ')}</p>}
+
+      {mine && me && (
+        <>
+          <div className="actions">
+            <button className="btn-gold" onClick={() => setMoveFrom(id)} disabled={me.generalsFree <= 0}>Truppen bewegen</button>
+            {t.taken && t.city !== 'dorf' && <button className="btn-red" onClick={() => send({ type: 'raze', at: id })}>Stadt schleifen</button>}
+          </div>
+          {me.generalsFree <= 0 && <p className="fine">Alle {me.generals} Heerführer sind unterwegs. Einer wird frei, sobald sein Heer ankommt.</p>}
+          <h3>Ausbilden</h3>
+          <p className="fine">Plätze frei: {fmt(Math.max(0, free))} von {fmt(t.capacity)} · diese Runde noch {Math.max(0, trainLeft)} von {t.trainLimit}</p>
+          <div className="pills">{UNITS.map(u => <button key={u} className={unit === u ? 'on' : ''} aria-pressed={unit === u} onClick={() => setUnit(u)}>{UNIT_ICON[u]} {UNIT_NAMES[u][me.stage - 1]}</button>)}</div>
+          <div className="recruit">
+            <input type="number" min={1} max={Math.max(1, Math.min(free, trainLeft))} value={n} onChange={e => setN(Math.max(1, Number(e.target.value) || 1))} aria-label="Anzahl" />
+            <span className="fine">{costText(UNIT_COST[unit], n)}</span>
+            <button className="btn-gold" onClick={() => send({ type: 'recruit', at: id, unit, n })}>Ausbilden</button>
+          </div>
+          <h3>Bauen</h3>
+          <div className="builds">
+            {(Object.keys(BUILDINGS) as Building[]).map(b => {
+              const def = BUILDINGS[b], lvl = (t.buildings[b] || 0) + 1;
+              if (b === 'stadtrechte' && t.city !== 'dorf') return null;
+              if (lvl > def.max) return null;
+              if (def.needs && !def.needs.includes(t.city)) return null;
+              if (b === 'hafen' && !m.coastal) return null;
+              const locked = me.stage < def.minStage;
+              return (
+                <div key={b} className="build">
+                  <div><b>{def.label}{def.max > 1 ? ` ${lvl}` : ''}</b><span className="fine">{def.text}</span><span className="fine">{costText(def.cost(lvl))} · {def.rounds(lvl)} {def.rounds(lvl) === 1 ? 'Runde' : 'Runden'}</span></div>
+                  <button className="btn-ghost-dark" disabled={locked} onClick={() => send({ type: 'build', at: id, building: b })}>{locked ? `ab Stufe ${ROMAN[def.minStage - 1]}` : 'Bauen'}</button>
+                </div>
+              );
+            })}
+          </div>
+        </>
+      )}
+      {!mine && me && <p className="fine">Um hier anzugreifen: Wähle eines deiner Gebiete, klicke «Truppen bewegen» und dann dieses Gebiet.</p>}
+    </div>
+  );
+}
+
+function MoveDialog({ view, from, to, send, close }: { view: View; from: string; to: string; send: (o: Order) => Promise<boolean>; close: () => void }) {
+  const src = view.territories[from], dst = view.territories[to], me = view.me!;
+  const [pick, setPick] = useState<Troops>({ ...(src.troops as Troops) });
+  const attack = dst.owner !== me.id;
+  const allied = !!dst.owner && dst.owner !== me.id && view.alliances.find(a => a.id === me.alliance)?.members.includes(dst.owner);
+  let forecast: null | { pa: number; pd: number; att: number; def: number } = null;
+  if (attack && dst.troops) {
+    const defStage = view.players.find(p => p.id === dst.owner)?.stage ?? 1;
+    let bonus = TERRAIN_BONUS[MAP[to].terrain];
+    if (pick.bel < SIEGE_BREAK) bonus += (dst.buildings.mauer ? WALL_BONUS : 0) + (dst.buildings.festung ? FORTRESS_BONUS : 0);
+    const r = combatRound({ troops: pick, mult: stageMult(me.stage) }, { troops: dst.troops, mult: (dst.owner ? stageMult(defStage) : 1) * (1 + bonus) });
+    forecast = { pa: r.pa, pd: r.pd, att: sum(r.attLoss), def: sum(r.defLoss) };
+  }
+  const go = async () => { if (await send({ type: 'move', from, to, troops: pick })) close(); };
+  return (
+    <div className="panel">
+      <h2 className="serif">{attack ? 'Angriff' : 'Verlegen'}: {MAP[from].name} → {MAP[to].name}</h2>
+      {allied && <p className="error">In Gebiete von Verbündeten kannst du keine Truppen schicken.</p>}
+      {UNITS.map(u => (
+        <label key={u} className="slider">
+          <span>{UNIT_ICON[u]} {UNIT_LABEL[u]}</span>
+          <input type="range" min={0} max={src.troops![u]} value={pick[u]} onChange={e => setPick({ ...pick, [u]: Number(e.target.value) })} />
+          <b>{pick[u]} / {src.troops![u]}</b>
+        </label>
+      ))}
+      {forecast && (
+        <div className="forecast">
+          <div>Kraft <b>{fmt(forecast.pa)}</b> gegen <b>{fmt(forecast.pd)}</b></div>
+          <div>Erwartet in der ersten Kampfrunde: du −{fmt(forecast.att)}, Gegner −{fmt(forecast.def)}</div>
+          <div className={forecast.pa > forecast.pd * 1.2 ? 'good' : forecast.pa < forecast.pd / 1.2 ? 'bad' : 'even'}>{forecast.pa > forecast.pd * 1.2 ? 'Klarer Vorteil.' : forecast.pa < forecast.pd / 1.2 ? 'Gegner klar stärker.' : 'Knapp.'}</div>
+        </div>
+      )}
+      {attack && !dst.troops && <p className="fine">Die Truppen dort sind unbekannt.</p>}
+      <p className="fine">Fremdes Land kann man nicht durchqueren. Übers Meer geht es nur von einem eigenen Hafen aus. Unterwegs kostet jeder Soldat 1 Nahrung pro Runde.</p>
+      <div className="row-end"><button className="btn-ghost-dark" onClick={close}>Abbrechen</button><button className="btn-gold" disabled={!!allied || sum(pick) === 0} onClick={go}>{attack ? 'Angreifen' : 'Verlegen'}</button></div>
+    </div>
+  );
+}

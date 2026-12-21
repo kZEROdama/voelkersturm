@@ -1,0 +1,141 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import type { FormEvent } from 'react';
+import { api } from './api';
+import type { Me, View } from './api';
+import { MapView } from './MapView';
+import { TerritoryPanel } from './TerritoryPanel';
+import { Realm } from './Realm';
+import { AllianceChat } from './AllianceChat';
+import { MAP } from '../../shared/map';
+import { MISSIONS, MODE, RES, RES_ICON, RES_LABEL, ROMAN, STAGE_NAMES } from '../../shared/rules';
+import type { MissionType } from '../../shared/rules';
+import type { Order } from '../../shared/types';
+import { clock, countdown, fmt } from './util';
+
+type Tab = 'karte' | 'reich' | 'allianz' | 'chronik' | 'rangliste';
+
+export function Game({ id, me, onBack }: { id: number; me: Me; onBack: () => void }) {
+  const [view, setView] = useState<View | null>(null);
+  const [error, setError] = useState('');
+  const [toast, setToast] = useState<{ text: string; bad?: boolean } | null>(null);
+  const [tab, setTab] = useState<Tab>('karte');
+  const [sel, setSel] = useState<string | null>(null);
+  const [moveFrom, setMoveFrom] = useState<string | null>(null);
+  const [numbers, setNumbers] = useState(true);
+  const [now, setNow] = useState(Date.now());
+  const skew = useRef(0);
+
+  const load = useCallback(() => api<View>('GET', `/api/worlds/${id}`).then(v => { skew.current = v.serverTime - Date.now(); setView(v); setError(''); }).catch(e => setError(e.message)), [id]);
+  useEffect(() => { load(); }, [load]);
+  useEffect(() => {
+    const fast = view?.world.mode === 'fast' || view?.world.status === 'lobby';
+    const t = setInterval(load, fast ? 5000 : 20000);
+    return () => clearInterval(t);
+  }, [load, view?.world.mode, view?.world.status]);
+  useEffect(() => { const t = setInterval(() => setNow(Date.now()), 1000); return () => clearInterval(t); }, []);
+  useEffect(() => { if (view && view.world.status === 'running' && view.world.roundEndsAt - (now + skew.current) < -1500) load(); }, [now]); // round over: fetch the new one
+  useEffect(() => { if (!toast) return; const t = setTimeout(() => setToast(null), 5000); return () => clearTimeout(t); }, [toast]);
+
+  const post = async (url: string, body?: unknown) => {
+    try { const r = await api<{ text?: string; view: View }>('POST', `/api/worlds/${id}/${url}`, body); setView(r.view); if (r.text) setToast({ text: r.text }); return true; }
+    catch (e) { setToast({ text: (e as Error).message, bad: true }); return false; }
+  };
+  const send = (o: Order) => post('order', o);
+
+  if (error && !view) return <div className="loading"><p>{error}</p><button className="btn-gold" onClick={onBack}>Zurück</button></div>;
+  if (!view) return <div className="loading">Lade Welt …</div>;
+  if (view.world.status === 'lobby') return <WorldLobby view={view} id={id} onBack={onBack} reload={load} />;
+
+  const w = view.world, my = view.me;
+  const left = w.roundEndsAt - (now + skew.current);
+  const select = (tid: string) => { setSel(tid); if (moveFrom && tid === moveFrom) setMoveFrom(null); setTab('karte'); };
+  const ranking = [...view.players].sort((a, b) => b.territories - a.territories);
+
+  return (
+    <div className="game">
+      <header className="top">
+        <div className="brand" onClick={onBack} role="button" tabIndex={0}><b>VÖLKERSTURM</b><small>Aufstieg der Imperien I</small></div>
+        <div className="worldinfo">{w.name} · {MODE[w.mode].label} · Runde {w.round}{w.status === 'running' && <> · endet {w.mode === 'normal' ? `um ${clock(w.roundEndsAt)}, in ` : 'in '}<b className="gold">{countdown(left)}</b></>}</div>
+        <div className="spacer" />
+        {w.dice && <div className="dice" title="Gezogene Zahlen dieser Runde: Gebiete mit diesen Zahlen ernten voll">🎲 {w.dice[0]} · {w.dice[1]}</div>}
+        {my && w.status === 'running' && !my.out && <button className={my.ready ? 'btn-teal' : 'btn-gold'} onClick={() => post('ready', { ready: !my.ready })}>{my.ready ? '✓ Bereit' : 'Runde fertig'}</button>}
+        <span className="fine">{view.players.filter(p => p.ready && !p.out).length} von {view.players.filter(p => !p.out).length} bereit</span>
+        <button className="btn-ghost-dark" onClick={onBack}>Welten</button>
+      </header>
+      {my && (
+        <div className="resbar">
+          <span className="chip" style={{ borderColor: my.color }}>{my.realm}</span>
+          {RES.map(k => <span key={k} className="res" title={RES_LABEL[k]}>{RES_ICON[k]} {fmt(my.stock[k])}</span>)}
+          <span className="res">Rathaus {ROMAN[my.stage - 1]} · {STAGE_NAMES[my.stage - 1]}</span>
+          <span className="res">Mission {MISSIONS[my.mission].icon} {my.missionText}</span>
+        </div>
+      )}
+      {w.status === 'ended' && w.winner && <div className="banner">🏆 Spielende in Runde {w.winner.round}: {w.winner.players.map(p => view.players.find(x => x.id === p)?.realm).join(', ')} {w.winner.players.length > 1 ? 'gewinnen' : 'gewinnt'} mit der Mission «{MISSIONS[w.winner.mission].title}».</div>}
+      {my?.out && <div className="banner bad">Dein Reich ist ausgeschieden ({my && view.players.find(p => p.id === my.id)?.outReason}). Du kannst weiter zuschauen.</div>}
+      <nav className="tabs">
+        {([['karte', 'Weltkarte'], ['reich', 'Mein Reich'], ['allianz', 'Allianz & Chat'], ['chronik', 'Chronik'], ['rangliste', 'Rangliste']] as [Tab, string][]).map(([k, l]) => <button key={k} className={tab === k ? 'on' : ''} onClick={() => setTab(k)}>{l}</button>)}
+      </nav>
+      {tab === 'karte' && (
+        <div className="mapgrid">
+          <div>
+            <div className="maptools">
+              <label className="check dark"><input type="checkbox" checked={numbers} onChange={e => setNumbers(e.target.checked)} /> Losnummern</label>
+              {moveFrom && <span className="hint">Ziel wählen: Klicke ein Nachbargebiet von {MAP[moveFrom].name}. <button className="link" onClick={() => setMoveFrom(null)}>Abbrechen</button></span>}
+              {!moveFrom && <span className="fine">Ziehen zum Verschieben, Mausrad zum Zoomen. Ab Zoom 2× erscheinen Zahlen und Truppen.</span>}
+            </div>
+            <MapView view={view} selected={sel} onSelect={select} moveFrom={moveFrom} showNumbers={numbers} />
+          </div>
+          <aside>{sel ? <TerritoryPanel key={sel + (moveFrom ?? '')} view={view} id={sel} send={send} moveFrom={moveFrom} setMoveFrom={f => { setMoveFrom(f); }} /> : <div className="panel"><p className="fine">Klicke ein Gebiet auf der Karte an.</p>{my?.capital && <button className="btn-gold" onClick={() => setSel(my.capital)}>Zu meiner Hauptstadt</button>}</div>}</aside>
+        </div>
+      )}
+      {tab === 'reich' && <Realm view={view} send={send} post={post} onShow={tid => { setSel(tid); setTab('karte'); }} />}
+      {tab === 'allianz' && <AllianceChat view={view} worldId={id} post={post} />}
+      {tab === 'chronik' && (
+        <div className="panel wide">
+          <h2 className="serif">Chronik</h2>
+          {[...view.log].reverse().map((e, i) => <div key={i} className={'logline ' + e.kind}><span className="fine">Runde {e.round}</span> {e.text}</div>)}
+        </div>
+      )}
+      {tab === 'rangliste' && (
+        <div className="panel wide">
+          <h2 className="serif">Rangliste · Anteil der Welt</h2>
+          <table className="table"><thead><tr><th>#</th><th>Reich</th><th>Allianz</th><th>Gebiete</th><th>Städte</th><th>Rathaus</th><th>Anteil</th></tr></thead>
+            <tbody>{ranking.map((p, i) => <tr key={p.id} className={p.out ? 'out' : ''}><td>{i + 1}</td><td><span className="dot" style={{ background: p.color }} />{p.realm}{p.auto ? ' (Computer)' : ''}{p.out ? ` · ${p.outReason}` : ''}</td><td>{view.alliances.find(a => a.id === p.alliance)?.name ?? '–'}</td><td>{p.territories}</td><td>{p.cities}</td><td>{ROMAN[p.stage - 1]}</td><td>{Math.round((p.territories / w.totalTerritories) * 100)} %</td></tr>)}</tbody></table>
+          <p className="fine">Missionen bleiben geheim bis zum Spielende.{w.status === 'ended' ? ' ' + view.players.map(p => `${p.realm}: ${p.mission ? MISSIONS[p.mission as MissionType].title : '?'}`).join(' · ') : ''}</p>
+        </div>
+      )}
+      {toast && <div className={'toast' + (toast.bad ? ' bad' : '')} role="status">{toast.text}</div>}
+    </div>
+  );
+}
+
+function WorldLobby({ view, id, onBack, reload }: { view: View; id: number; onBack: () => void; reload: () => void }) {
+  const [error, setError] = useState('');
+  const [mission, setMission] = useState<MissionType>('land');
+  const link = `${location.origin}/#/welt/${id}`;
+  const start = async () => { try { await api('POST', `/api/worlds/${id}/start`); reload(); } catch (e) { setError((e as Error).message); } };
+  const join = async (e: FormEvent<HTMLFormElement>) => { e.preventDefault(); const f = new FormData(e.currentTarget); try { await api('POST', `/api/worlds/${id}/join`, { realm: f.get('realm'), mission }); reload(); } catch (err) { setError((err as Error).message); } };
+  return (
+    <div className="parchment-page">
+      <div className="card-light lobbyworld">
+        <h2 className="serif">{view.world.name}</h2>
+        <p className="fine">{MODE[view.world.mode].label} · {view.world.startCities} Startstädte · wartet auf den Start</p>
+        <h3>Reiche ({view.players.length} von 10)</h3>
+        <ul>{view.players.map(p => <li key={p.id}><span className="dot" style={{ background: p.color }} />{p.realm}</li>)}</ul>
+        <p className="fine">Freunde einladen: Schick ihnen diesen Link. <input readOnly value={link} onFocus={e => e.target.select()} /></p>
+        {!view.me && (
+          <form onSubmit={join}>
+            <label>Name deines Reichs<input name="realm" required minLength={3} maxLength={30} /></label>
+            <div className="pills">{(Object.keys(MISSIONS) as MissionType[]).map(m => <button type="button" key={m} className={mission === m ? 'on' : ''} onClick={() => setMission(m)}>{MISSIONS[m].icon} {MISSIONS[m].title}</button>)}</div>
+            <button className="btn-brown">Beitreten</button>
+          </form>
+        )}
+        {view.creator && <button className="btn-brown" onClick={start} disabled={view.players.length < 2}>Welt starten</button>}
+        {view.creator && view.players.length < 2 && <p className="fine">Es braucht mindestens 2 Reiche.</p>}
+        {!view.creator && view.me && <p className="fine">Warte, bis die Welt gestartet wird. Die Seite aktualisiert sich selbst.</p>}
+        {error && <p className="error">{error}</p>}
+        <button className="btn-ghost" onClick={onBack}>Zurück</button>
+      </div>
+    </div>
+  );
+}

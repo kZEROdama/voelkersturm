@@ -1,0 +1,547 @@
+// Pure game engine: no I/O. The server loads a World, calls these functions and stores it again.
+import {
+  BARRACKS_TRAIN_BONUS, BUILDINGS, CITY_CAP, CITY_GOAL, CITY_PROD, COUNTER_BONUS, FORTRESS_BONUS, FORTRESS_CAP, HARVEST_BASE, HARVEST_MISS,
+  KRAFT, LAND_GOAL, LOSS_FACTOR, MAX_ALLIANCE, MAX_BATTLE_ROUNDS, MAX_PLAYERS, MODE, NEUTRAL_PER_SIZE, NORMAL_ROUND_HOURS, PLAYER_COLORS,
+  RES, SIEGE_BREAK, SPEED, STAGE_POWER, START_STOCK, STORAGE_CAP, STRONG_VS, TERRAIN_BONUS, TIMEZONE, TRAIN_PER_ROUND, UNITS, UNIT_COST, UNIT_LABEL,
+  WALL_BONUS, generals, stageCost, CITY_LABEL, ROMAN, STAGE_NAMES, MISSIONS
+} from './rules';
+import type { Building, MissionType, Mode, Stock, Troops, Unit } from './rules';
+import type { Alliance, Army, LogEntry, MapTerritory, Order, Player, Territory, World } from './types';
+
+export type GameMap = Record<string, MapTerritory>;
+export const noTroops = (): Troops => ({ nah: 0, fern: 0, reit: 0, bel: 0 });
+export const total = (t: Partial<Troops>) => UNITS.reduce((s, u) => s + (t[u] || 0), 0);
+const fmt = (n: number) => Math.round(n).toLocaleString('de-CH');
+
+// ---------- random ----------
+export function rand(seed: number) {
+  let s = seed >>> 0 || 1;
+  return () => { s ^= s << 13; s >>>= 0; s ^= s >>> 17; s ^= s << 5; s >>>= 0; return s / 4294967296; };
+}
+const d6 = (r: () => number) => 1 + Math.floor(r() * 6);
+
+// ---------- time ----------
+function zurichParts(ms: number) {
+  const f = new Intl.DateTimeFormat('en-GB', { timeZone: TIMEZONE, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' });
+  const p = Object.fromEntries(f.formatToParts(new Date(ms)).map(x => [x.type, x.value]));
+  return { y: +p.year, m: +p.month, d: +p.day, h: +p.hour, mi: +p.minute, s: +p.second };
+}
+/** Next round end: normal worlds at 08:00 and 20:00 Swiss time, fast worlds 5 minutes later. */
+export function nextRoundEnd(mode: Mode, now: number): number {
+  if (mode === 'fast') return now + MODE.fast.roundMs;
+  const p = zurichParts(now);
+  const offset = Date.UTC(p.y, p.m - 1, p.d, p.h, p.mi, p.s) - Math.floor(now / 1000) * 1000; // local minus UTC
+  for (let add = 0; add < 3; add++) for (const h of NORMAL_ROUND_HOURS) {
+    const local = Date.UTC(p.y, p.m - 1, p.d + add, h, 0, 0);
+    const t = local - offset;
+    if (t > now + 60 * 60_000) return t; // at least one hour to give orders
+  }
+  return now + MODE.normal.roundMs;
+}
+
+// ---------- map helpers ----------
+export function neighbours(map: GameMap, id: string, withSea: boolean): string[] {
+  const t = map[id];
+  return withSea ? [...t.land, ...t.sea] : t.land;
+}
+export const isNeighbour = (map: GameMap, a: string, b: string) => map[a].land.includes(b) || map[a].sea.includes(b);
+
+// ---------- world setup ----------
+export function createWorld(id: number, name: string, mode: Mode, seed: number, startCities: number, map: GameMap): World {
+  const territories: Record<string, Territory> = {};
+  for (const t of Object.values(map)) {
+    territories[t.id] = { owner: null, city: 'dorf', ruin: false, troops: { ...noTroops(), nah: NEUTRAL_PER_SIZE * t.size }, buildings: {}, jobs: [], training: {}, taken: false };
+  }
+  return { id, name, mode, seed, status: 'lobby', round: 0, roundEndsAt: 0, startCities, dice: null, numbers: {}, territories, armies: [], players: {}, alliances: {}, allianceLocked: false, log: [], winner: null, nextId: 1 };
+}
+
+export function addPlayer(w: World, userId: number, realm: string, mission: MissionType): Player | string {
+  if (w.status !== 'lobby') return 'Die Welt läuft schon.';
+  const ps = Object.values(w.players);
+  if (ps.length >= MAX_PLAYERS) return 'Die Welt ist voll.';
+  if (ps.some(p => p.userId === userId)) return 'Du spielst schon in dieser Welt.';
+  if (ps.some(p => p.realm.toLowerCase() === realm.toLowerCase())) return 'Dieser Reichsname ist in der Welt schon vergeben.';
+  const id = 'p' + w.nextId++;
+  const p: Player = { id, userId, realm, color: PLAYER_COLORS[ps.length % PLAYER_COLORS.length], stock: { ...START_STOCK }, stage: 1, capital: null, mission, alliance: null, retreat: 50, ready: false, lastSeen: Date.now(), out: false, razed: 0, auto: false };
+  w.players[id] = p;
+  return p;
+}
+
+/** Places every player with a capital and (startCities-1) cities, with distance between players. */
+export function startWorld(w: World, map: GameMap, now: number) {
+  const r = rand(w.seed);
+  const ids = Object.keys(map);
+  // dice numbers like the board game: 2..12 without 7, weighted towards the middle
+  const pool = [2, 3, 3, 4, 4, 5, 5, 6, 6, 8, 8, 9, 9, 10, 10, 11, 11, 12];
+  for (const id of ids) w.numbers[id] = pool[Math.floor(r() * pool.length)];
+  const dist = bfsAll(map);
+  const blocked = new Set<string>();
+  const capitals: string[] = [];
+  const players = Object.values(w.players);
+  const candidates = ids.filter(id => map[id].land.length + map[id].sea.length >= 2);
+  for (const p of players) {
+    // capital: far away from the other capitals, with some randomness
+    let best = '', bestScore = -1;
+    for (let k = 0; k < 60; k++) {
+      const c = candidates[Math.floor(r() * candidates.length)];
+      if (blocked.has(c)) continue;
+      const score = capitals.length ? Math.min(...capitals.map(t => dist[c][t] ?? 99)) + r() : 99;
+      if (score > bestScore) { best = c; bestScore = score; }
+    }
+    if (!best) best = candidates.find(c => !blocked.has(c)) || candidates[0];
+    const placed = [best];
+    // further cities nearby, preferably 2 steps away so the realm has room
+    const ring = Object.entries(dist[best]).filter(([id, d]) => d >= 1 && d <= 4 && !blocked.has(id))
+      .sort((a, b) => Math.abs(a[1] - 2) - Math.abs(b[1] - 2) || r() - 0.5).map(([id]) => id);
+    for (const id of ring) { if (placed.length >= w.startCities) break; if (!placed.includes(id)) placed.push(id); }
+    placed.forEach((id, i) => {
+      const t = w.territories[id];
+      t.owner = p.id; t.city = i === 0 ? 'hauptstadt' : 'stadt';
+      t.troops = { nah: i === 0 ? 150 : 60, fern: i === 0 ? 60 : 30, reit: i === 0 ? 20 : 0, bel: 0 };
+      t.buildings = i === 0 ? { kaserne: 1 } : {};
+    });
+    for (const id of placed) { blocked.add(id); for (const n of neighbours(map, id, true)) blocked.add(n); }
+    p.capital = best; capitals.push(best);
+  }
+  w.status = 'running';
+  w.round = 1;
+  w.roundEndsAt = nextRoundEnd(w.mode, now);
+  w.log.push({ round: 1, kind: 'welt', text: `Die Welt «${w.name}» beginnt mit ${players.length} Reichen.` });
+}
+
+function bfsAll(map: GameMap): Record<string, Record<string, number>> {
+  const out: Record<string, Record<string, number>> = {};
+  for (const s of Object.keys(map)) {
+    const d: Record<string, number> = { [s]: 0 }; const q = [s];
+    while (q.length) { const x = q.shift()!; for (const y of neighbours(map, x, true)) if (d[y] === undefined) { d[y] = d[x] + 1; q.push(y); } }
+    out[s] = d;
+  }
+  return out;
+}
+
+// ---------- queries ----------
+export const ownedBy = (w: World, pid: string) => Object.entries(w.territories).filter(([, t]) => t.owner === pid).map(([id]) => id);
+export const citiesOf = (w: World, pid: string) => ownedBy(w, pid).filter(id => w.territories[id].city !== 'dorf');
+export const allies = (w: World, pid: string): string[] => {
+  const a = w.players[pid]?.alliance; return a ? w.alliances[a]?.members.filter(m => m !== pid) ?? [] : [];
+};
+export const friendly = (w: World, pid: string, owner: string | null) => owner === pid || (owner !== null && allies(w, pid).includes(owner));
+export function capacity(w: World, id: string) {
+  const t = w.territories[id];
+  return CITY_CAP[t.city] + (t.buildings.festung ? FORTRESS_CAP : 0);
+}
+export const trainLimit = (t: Territory) => Math.round(TRAIN_PER_ROUND[t.city] * (1 + BARRACKS_TRAIN_BONUS * Math.max(0, (t.buildings.kaserne || 1) - 1)));
+export const generalsFree = (w: World, pid: string) => generals(citiesOf(w, pid).length) - w.armies.filter(a => a.owner === pid).length;
+export const missionGoal = (w: World, map: GameMap, type: MissionType) => {
+  const others = Object.values(w.players).length - 1;
+  if (type === 'land') return Math.ceil(Object.keys(map).length * LAND_GOAL);
+  if (type === 'staedte') return Math.min(CITY_GOAL, Math.max(2, 2 * others));
+  if (type === 'kontinente') return 3;
+  return 1;
+};
+
+function canPay(stock: Stock, cost: Partial<Stock>, times = 1) { return RES.every(k => stock[k] >= (cost[k] || 0) * times); }
+function pay(stock: Stock, cost: Partial<Stock>, times = 1) { for (const k of RES) stock[k] -= (cost[k] || 0) * times; }
+function refund(stock: Stock, cost: Partial<Stock>, times = 1) { for (const k of RES) stock[k] += (cost[k] || 0) * times; }
+export function costText(cost: Partial<Stock>, times = 1) {
+  return RES.filter(k => cost[k]).map(k => fmt((cost[k] || 0) * times) + ' ' + ({ holz: 'Holz', stein: 'Stein', eisen: 'Eisen', getreide: 'Getreide', nahrung: 'Nahrung', pferde: 'Pferde', gold: 'Gold' } as Record<string, string>)[k]).join(' · ');
+}
+
+/** Shortest path from `from` to `to`: every step before the target must be own or allied land. Sea steps need a harbour where the ship leaves. */
+export function findPath(w: World, map: GameMap, pid: string, from: string, to: string): string[] | null {
+  const prev: Record<string, string | null> = { [from]: null };
+  const q = [from];
+  while (q.length) {
+    const x = q.shift()!;
+    if (x === to) break;
+    if (x !== from && !friendly(w, pid, w.territories[x].owner)) continue; // cannot pass through foreign land
+    const harbour = !!w.territories[x].buildings.hafen && friendly(w, pid, w.territories[x].owner);
+    for (const y of neighbours(map, x, harbour)) if (!(y in prev)) { prev[y] = x; q.push(y); }
+  }
+  if (!(to in prev)) return null;
+  const path: string[] = []; let c: string | null = to;
+  while (c && c !== from) { path.unshift(c); c = prev[c]; }
+  return path;
+}
+
+// ---------- orders ----------
+export type Result = { ok: true; text: string } | { ok: false; error: string };
+const fail = (error: string): Result => ({ ok: false, error });
+
+export function applyOrder(w: World, map: GameMap, pid: string, o: Order): Result {
+  const p = w.players[pid];
+  if (!p || p.out) return fail('Du spielst in dieser Welt nicht mehr mit.');
+  if (w.status !== 'running') return fail('Die Welt läuft nicht.');
+  if (o.type === 'stage') {
+    if (p.stage >= 12) return fail('Dein Rathaus ist schon auf der höchsten Stufe.');
+    if (!p.capital) return fail('Du hast keine Hauptstadt.');
+    const cap = w.territories[p.capital];
+    if (cap.jobs.some(j => j.kind === 'stage')) return fail('Das Rathaus wird schon ausgebaut.');
+    const { cost, rounds } = stageCost(p.stage + 1);
+    if (!canPay(p.stock, cost)) return fail('Es fehlen Rohstoffe: ' + costText(cost));
+    pay(p.stock, cost);
+    cap.jobs.push({ kind: 'stage', level: p.stage + 1, left: rounds });
+    return { ok: true, text: `Rathaus Stufe ${ROMAN[p.stage]} (${STAGE_NAMES[p.stage]}) wird gebaut, fertig in ${rounds} ${rounds === 1 ? 'Runde' : 'Runden'}.` };
+  }
+  const at = 'at' in o ? o.at : o.from;
+  const t = w.territories[at];
+  if (!t || t.owner !== pid) return fail('Dieses Gebiet gehört dir nicht.');
+  if (o.type === 'build') {
+    const b = BUILDINGS[o.building];
+    if (!b) return fail('Unbekanntes Gebäude.');
+    const lvl = (t.buildings[o.building] || 0) + 1;
+    if (o.building === 'stadtrechte' && t.city !== 'dorf') return fail('Hier ist schon eine Stadt.');
+    if (b.needs && !b.needs.includes(t.city)) return fail(`${b.label} geht nur in einer ${b.needs.map(c => CITY_LABEL[c]).join(' oder ')}.`);
+    if (lvl > b.max) return fail(`${b.label} ist schon fertig ausgebaut.`);
+    if (p.stage < b.minStage) return fail(`${b.label} braucht Rathaus Stufe ${ROMAN[b.minStage - 1]}.`);
+    if (o.building === 'hafen' && !map[at].coastal) return fail('Ein Hafen geht nur an der Küste.');
+    if (t.jobs.some(j => j.building === o.building)) return fail(`${b.label} wird hier schon gebaut.`);
+    if (t.jobs.filter(j => j.kind === 'building').length >= 2) return fail('Hier laufen schon 2 Bauaufträge.');
+    const cost = b.cost(lvl);
+    if (!canPay(p.stock, cost)) return fail('Es fehlen Rohstoffe: ' + costText(cost));
+    pay(p.stock, cost);
+    t.jobs.push({ kind: 'building', building: o.building, level: lvl, left: b.rounds(lvl) });
+    return { ok: true, text: `${b.label} in ${map[at].name} wird gebaut, fertig in ${b.rounds(lvl)} ${b.rounds(lvl) === 1 ? 'Runde' : 'Runden'}.` };
+  }
+  if (o.type === 'recruit') {
+    const n = Math.floor(o.n);
+    if (!UNITS.includes(o.unit) || n <= 0) return fail('Ungültige Anzahl.');
+    if (o.unit === 'reit' && p.stage < 2) return fail('Reiterei braucht Rathaus Stufe II.');
+    if (o.unit === 'bel' && p.stage < 3) return fail('Belagerung braucht Rathaus Stufe III.');
+    const queued = total(t.training);
+    if (queued + n > trainLimit(t)) return fail(`Hier können pro Runde höchstens ${trainLimit(t)} ausgebildet werden (noch ${Math.max(0, trainLimit(t) - queued)}).`);
+    const free = capacity(w, at) - total(t.troops) - queued;
+    if (n > free) return fail(`Nur noch ${Math.max(0, free)} Plätze frei in ${map[at].name}.`);
+    if (!canPay(p.stock, UNIT_COST[o.unit], n)) return fail('Es fehlen Rohstoffe: ' + costText(UNIT_COST[o.unit], n));
+    pay(p.stock, UNIT_COST[o.unit], n);
+    t.training[o.unit] = (t.training[o.unit] || 0) + n;
+    return { ok: true, text: `${n} ${UNIT_LABEL[o.unit]} in ${map[at].name}, bereit nächste Runde.` };
+  }
+  if (o.type === 'raze') {
+    if (t.city === 'dorf' || t.ruin) return fail('Hier gibt es keine Stadt zum Schleifen.');
+    if (!t.taken) return fail('Schleifen kannst du nur eroberte Städte.');
+    t.city = 'dorf'; t.ruin = true; t.buildings = {}; t.jobs = [];
+    p.razed++;
+    w.log.push({ round: w.round, kind: 'kampf', text: `${p.realm} schleift die Stadt in ${map[at].name}.`, who: [pid], at });
+    return { ok: true, text: `Die Stadt in ${map[at].name} ist geschleift. Zerstörte Städte: ${p.razed}.` };
+  }
+  if (o.type === 'move') {
+    const n = total(o.troops);
+    if (n <= 0) return fail('Keine Truppen ausgewählt.');
+    for (const u of UNITS) if ((o.troops[u] || 0) < 0 || (o.troops[u] || 0) > t.troops[u]) return fail(`So viele ${UNIT_LABEL[u]} stehen nicht in ${map[at].name}.`);
+    if (o.to === o.from) return fail('Ziel und Start sind gleich.');
+    if (generalsFree(w, pid) <= 0) return fail('Kein Heerführer frei. Jede Truppenbewegung braucht einen.');
+    const path = findPath(w, map, pid, o.from, o.to);
+    if (!path) return fail(`${map[o.to]?.name ?? 'Das Ziel'} ist von hier nicht erreichbar. Fremdes Land kann man nicht durchqueren, übers Meer braucht es einen Hafen.`);
+    const target = w.territories[o.to];
+    const attack = !friendly(w, pid, target.owner);
+    if (!attack && target.owner !== pid) return fail('In Gebiete von Verbündeten kannst du keine Truppen verlegen.');
+    if (!attack && total(target.troops) + total(target.training) + n > capacity(w, o.to)) return fail(`In ${map[o.to].name} ist nicht genug Platz.`);
+    const troops = { ...noTroops(), ...o.troops };
+    for (const u of UNITS) t.troops[u] -= troops[u];
+    const a: Army = { id: 'a' + w.nextId++, owner: pid, troops, path, from: o.from, at: o.from, attack, battleRounds: 0, size0: n, created: w.round };
+    w.armies.push(a);
+    const rounds = Math.ceil(path.length / armySpeed(troops));
+    return { ok: true, text: `${fmt(n)} Soldaten ziehen ${attack ? 'zum Angriff auf' : 'nach'} ${map[o.to].name}, ${rounds === 1 ? 'Ankunft nächste Runde' : `Ankunft in ${rounds} Runden`}.` };
+  }
+  return fail('Unbekannter Befehl.');
+}
+
+export function cancelArmy(w: World, pid: string, armyId: string): Result {
+  const i = w.armies.findIndex(a => a.id === armyId && a.owner === pid);
+  if (i < 0) return fail('Diese Truppe gibt es nicht.');
+  const a = w.armies[i];
+  if (a.at === a.from && a.battleRounds === 0) {
+    const t = w.territories[a.from];
+    if (t.owner === pid) { for (const u of UNITS) t.troops[u] += a.troops[u]; w.armies.splice(i, 1); return { ok: true, text: 'Befehl zurückgenommen, die Truppen bleiben.' }; }
+  }
+  // already under way: turn back
+  a.path = [a.from]; a.attack = false; a.battleRounds = 0;
+  return { ok: true, text: 'Die Truppen kehren um.' };
+}
+
+export const armySpeed = (t: Troops) => Math.min(...UNITS.filter(u => t[u] > 0).map(u => SPEED[u]));
+
+// ---------- combat ----------
+export interface CombatSide { troops: Troops; mult: number }
+export function power(side: Troops, enemy: Troops, mult: number) {
+  const n = total(enemy) || 1;
+  return UNITS.reduce((s, u) => {
+    const strong = STRONG_VS[u];
+    const bonus = strong && enemy[strong] / n > 0.5 ? COUNTER_BONUS : 1;
+    return s + side[u] * KRAFT[u] * bonus;
+  }, 0) * mult;
+}
+export const stageMult = (stage: number) => 1 + STAGE_POWER * (stage - 1);
+export function defenceBonus(map: GameMap, w: World, id: string, attacker: Troops) {
+  const t = w.territories[id];
+  let b = TERRAIN_BONUS[map[id].terrain];
+  if (attacker.bel < SIEGE_BREAK) b += (t.buildings.mauer ? WALL_BONUS : 0) + (t.buildings.festung ? FORTRESS_BONUS : 0);
+  return b;
+}
+/** One round of combat. Each side loses 30 % × enemy power ÷ own power (at most everything). */
+export function combatRound(att: CombatSide, def: CombatSide) {
+  const pa = power(att.troops, def.troops, att.mult), pd = power(def.troops, att.troops, def.mult);
+  const fa = pa <= 0 ? 1 : Math.min(1, LOSS_FACTOR * pd / pa);
+  const fd = pd <= 0 ? 1 : Math.min(1, LOSS_FACTOR * pa / pd);
+  const loss = (t: Troops, f: number) => Object.fromEntries(UNITS.map(u => [u, f >= 1 ? t[u] : Math.round(t[u] * f)])) as Troops;
+  return { pa, pd, attLoss: loss(att.troops, fa), defLoss: loss(def.troops, fd), fa, fd };
+}
+export function forecast(w: World, map: GameMap, attacker: string, troops: Troops, target: string) {
+  const t = w.territories[target];
+  const att = { troops, mult: stageMult(w.players[attacker]?.stage ?? 1) };
+  const def = { troops: t.troops, mult: (t.owner ? stageMult(w.players[t.owner].stage) : 1) * (1 + defenceBonus(map, w, target, troops)) };
+  return combatRound(att, def);
+}
+
+// ---------- round resolution ----------
+export function drawDice(r: () => number): [number, number] {
+  const roll = () => { let n = 7; while (n === 7) n = d6(r) + d6(r); return n; };
+  const a = roll(); let b = roll(); let k = 0; while (b === a && k++ < 20) b = roll();
+  return [a, b];
+}
+
+export function harvest(w: World, map: GameMap, id: string): Stock {
+  const t = w.territories[id];
+  const hit = !!w.dice && w.dice.includes(w.numbers[id]);
+  const f = HARVEST_BASE * (hit ? 1 : HARVEST_MISS) * CITY_PROD[t.ruin ? 'dorf' : t.city];
+  return Object.fromEntries(RES.map(k => [k, Math.round(f * (map[id].weights[k] || 0) / 100)])) as Stock;
+}
+
+export function resolveRound(w: World, map: GameMap, now: number) {
+  const r = rand(w.seed + w.round * 7919);
+  const round = w.round;
+  const log = (e: Omit<LogEntry, 'round'>) => w.log.push({ round, ...e });
+  const players = Object.values(w.players);
+
+  // 1. production with the dice drawn for this round
+  w.dice = drawDice(r);
+  for (const [id, t] of Object.entries(w.territories)) {
+    if (!t.owner || w.players[t.owner].out) continue;
+    const h = harvest(w, map, id), s = w.players[t.owner].stock;
+    for (const k of RES) s[k] = Math.min(STORAGE_CAP, s[k] + h[k]);
+  }
+  // upkeep for armies on the move: 1 Nahrung per soldier
+  for (const a of w.armies) { const s = w.players[a.owner].stock; s.nahrung = Math.max(0, s.nahrung - total(a.troops)); }
+
+  // 2. construction and training
+  for (const [id, t] of Object.entries(w.territories)) {
+    for (const j of t.jobs) j.left--;
+    for (const j of t.jobs.filter(j => j.left <= 0)) {
+      if (!t.owner) continue;
+      const p = w.players[t.owner];
+      if (j.kind === 'stage') { p.stage = Math.max(p.stage, j.level); log({ kind: 'bau', text: `${p.realm} erreicht Rathaus Stufe ${ROMAN[j.level - 1]} · ${STAGE_NAMES[j.level - 1]}.`, who: [p.id] }); }
+      else if (j.building === 'stadtrechte') { t.city = 'stadt'; t.ruin = false; log({ kind: 'bau', text: `${map[id].name} erhält Stadtrechte (${p.realm}).`, who: [p.id], at: id }); }
+      else if (j.building) t.buildings[j.building] = j.level;
+    }
+    t.jobs = t.jobs.filter(j => j.left > 0);
+    for (const u of UNITS) t.troops[u] += t.training[u] || 0;
+    t.training = {};
+  }
+
+  // 3. movement
+  const fights: Army[] = [];
+  for (const a of w.armies) {
+    if (a.battleRounds > 0) { fights.push(a); continue; } // still fighting at its position
+    let steps = armySpeed(a.troops);
+    while (steps-- > 0 && a.path.length) {
+      const next = a.path[0];
+      const nt = w.territories[next];
+      if (!friendly(w, a.owner, nt.owner) || (a.path.length === 1 && a.attack)) {
+        if (a.path.length > 1) { a.path = [a.from]; a.attack = false; break; } // route blocked: turn back
+        a.at = next; fights.push(a); break;
+      }
+      a.at = next; a.path.shift();
+    }
+  }
+  // arrivals on own land
+  for (const a of [...w.armies]) {
+    if (a.path.length === 0 && !fights.includes(a)) {
+      const t = w.territories[a.at];
+      if (t.owner === a.owner) { for (const u of UNITS) t.troops[u] += a.troops[u]; }
+      else { // own land was lost meanwhile: fight for it
+        a.path = [a.at]; a.attack = true; fights.push(a); continue;
+      }
+      w.armies.splice(w.armies.indexOf(a), 1);
+    }
+  }
+
+  // 4. combat: one round per army at a foreign territory
+  for (const a of fights) {
+    if (!w.armies.includes(a)) continue;
+    const id = a.at, t = w.territories[id];
+    if (friendly(w, a.owner, t.owner)) { if (t.owner === a.owner) { for (const u of UNITS) t.troops[u] += a.troops[u]; w.armies.splice(w.armies.indexOf(a), 1); } continue; }
+    const attacker = w.players[a.owner];
+    const defName = t.owner ? w.players[t.owner].realm : 'Einheimische';
+    if (a.battleRounds === 0) a.size0 = total(a.troops);
+    if (total(t.troops) > 0) {
+      const res = combatRound({ troops: a.troops, mult: stageMult(attacker.stage) }, { troops: t.troops, mult: (t.owner ? stageMult(w.players[t.owner].stage) : 1) * (1 + defenceBonus(map, w, id, a.troops)) });
+      for (const u of UNITS) { a.troops[u] -= res.attLoss[u]; t.troops[u] -= res.defLoss[u]; }
+      a.battleRounds++;
+      log({ kind: 'kampf', text: `Kampf um ${map[id].name}: ${attacker.realm} gegen ${defName}. Kraft ${fmt(res.pa)} gegen ${fmt(res.pd)}, Verluste ${fmt(total(res.attLoss))} und ${fmt(total(res.defLoss))}.`, who: [a.owner, ...(t.owner ? [t.owner] : [])], at: id });
+    }
+    if (total(t.troops) <= 0 && total(a.troops) > 0) { conquer(w, map, a, id, log); continue; }
+    if (total(a.troops) <= 0) { w.armies.splice(w.armies.indexOf(a), 1); log({ kind: 'kampf', text: `Der Angriff von ${attacker.realm} auf ${map[id].name} ist gescheitert.`, who: [a.owner, ...(t.owner ? [t.owner] : [])], at: id }); continue; }
+    const lost = 1 - total(a.troops) / Math.max(1, a.size0);
+    if ((attacker.retreat > 0 && lost * 100 >= attacker.retreat) || a.battleRounds >= MAX_BATTLE_ROUNDS) {
+      log({ kind: 'kampf', text: `${attacker.realm} zieht sich aus ${map[id].name} zurück${a.battleRounds >= MAX_BATTLE_ROUNDS ? ' (3 Runden ohne Entscheidung, der Verteidiger hält)' : ''}.`, who: [a.owner, ...(t.owner ? [t.owner] : [])], at: id });
+      a.at = a.from; a.path = [a.from]; a.attack = false; a.battleRounds = 0;
+      if (!friendly(w, a.owner, w.territories[a.from].owner)) { w.armies.splice(w.armies.indexOf(a), 1); }
+    }
+  }
+
+  // 5. alliances lock, inactivity, missions
+  if (!w.allianceLocked && round >= MODE[w.mode].allianceLockRound) lockAlliances(w, log);
+  for (const p of players) {
+    if (p.out) continue;
+    const idle = now - p.lastSeen;
+    if (w.mode === 'normal' && idle > MODE.normal.inactiveMs) { eliminate(w, p, 'inaktiv', log); continue; }
+    if (w.mode === 'fast' && idle > MODE.fast.inactiveMs && !p.auto) { p.auto = true; log({ kind: 'welt', text: `${p.realm} ist nicht mehr da, der Computer übernimmt.`, who: [p.id] }); }
+  }
+  checkWinner(w, map, log);
+  w.round++;
+  w.roundEndsAt = nextRoundEnd(w.mode, now);
+  for (const p of players) p.ready = p.auto;
+  if (w.log.length > 400) w.log.splice(0, w.log.length - 400);
+}
+
+function conquer(w: World, map: GameMap, a: Army, id: string, log: (e: Omit<LogEntry, 'round'>) => void) {
+  const t = w.territories[id], prev = t.owner, p = w.players[a.owner];
+  t.owner = a.owner; t.troops = { ...a.troops }; t.training = {}; t.jobs = [];
+  t.taken = !!prev;
+  w.armies.splice(w.armies.indexOf(a), 1);
+  if (t.city === 'hauptstadt') t.city = 'stadt';
+  log({ kind: 'eroberung', text: `${p.realm} erobert ${map[id].name}${prev ? ' von ' + w.players[prev].realm : ''}.`, who: [a.owner, ...(prev ? [prev] : [])], at: id });
+  if (prev) {
+    const loser = w.players[prev];
+    const left = ownedBy(w, prev);
+    if (loser.capital === id) {
+      // the largest remaining city becomes the new capital
+      const next = left.sort((x, y) => cityRank(w, y) - cityRank(w, x))[0];
+      loser.capital = next ?? null;
+      if (next) { w.territories[next].city = 'hauptstadt'; log({ kind: 'welt', text: `${loser.realm} verlegt die Hauptstadt nach ${map[next].name}.`, who: [prev], at: next }); }
+    }
+    if (!left.length) eliminate(w, loser, 'ausgelöscht', log);
+  }
+}
+const cityRank = (w: World, id: string) => ({ dorf: 0, stadt: 1, hauptstadt: 2 })[w.territories[id].city] * 1000 + total(w.territories[id].troops);
+
+function eliminate(w: World, p: Player, reason: string, log: (e: Omit<LogEntry, 'round'>) => void) {
+  p.out = true; p.outReason = reason; p.ready = true;
+  w.armies = w.armies.filter(a => a.owner !== p.id);
+  log({ kind: 'welt', text: `${p.realm} ist ${reason === 'inaktiv' ? 'wegen Inaktivität ausgeschieden' : reason}.`, who: [p.id] });
+}
+
+export function lockAlliances(w: World, log: (e: Omit<LogEntry, 'round'>) => void) {
+  w.allianceLocked = true;
+  for (const p of Object.values(w.players)) {
+    if (p.out || p.alliance) continue;
+    const open = Object.values(w.alliances).filter(a => a.members.length < MAX_ALLIANCE).sort((x, y) => x.members.length - y.members.length);
+    let a = open[0];
+    if (!a) { a = { id: 'al' + w.nextId++, name: 'Bund von ' + p.realm, members: [], invites: [] }; w.alliances[a.id] = a; }
+    a.members.push(p.id); p.alliance = a.id;
+    log({ kind: 'allianz', text: `${p.realm} kommt automatisch in die Allianz ${a.name}.`, who: [p.id] });
+  }
+  for (const a of Object.values(w.alliances)) a.invites = [];
+  log({ kind: 'allianz', text: 'Die Allianzen sind ab jetzt fest. Kein Austritt und kein Wechsel mehr.' });
+}
+
+export function missionProgress(w: World, map: GameMap, pid: string): { value: number; goal: number; done: boolean; text: string } {
+  const p = w.players[pid];
+  const goal = missionGoal(w, map, p.mission);
+  if (p.mission === 'land') { const v = ownedBy(w, pid).length; return { value: v, goal, done: v >= goal, text: `${v} von ${goal} Gebieten` }; }
+  if (p.mission === 'staedte') return { value: p.razed, goal, done: p.razed >= goal, text: `${p.razed} von ${goal} Städten zerstört` };
+  if (p.mission === 'kontinente') {
+    const conts = [...new Set(Object.values(map).map(t => t.continent))];
+    const mine = (owners: string[]) => conts.filter(c => Object.values(map).filter(t => t.continent === c).every(t => owners.includes(w.territories[t.id].owner ?? ''))).length;
+    const alone = mine([pid]);
+    const team = p.alliance ? mine(w.alliances[p.alliance].members) : 0;
+    return { value: Math.max(alone, team >= 5 ? 3 : 0), goal: 3, done: alone >= 3 || team >= 5, text: `${alone} Kontinente allein, ${team} als Allianz (Ziel 3 allein oder 5 als Allianz)` };
+  }
+  // allianz
+  if (!p.alliance || !w.allianceLocked) return { value: 0, goal: 1, done: false, text: 'Zählt erst, wenn die Allianzen fest sind.' };
+  const broken = Object.values(w.alliances).filter(a => a.id !== p.alliance && a.members.length > 0 && a.members.every(m => ownedBy(w, m).length === 0));
+  return { value: broken.length ? 1 : 0, goal: 1, done: broken.length > 0, text: broken.length ? `${broken[0].name} ist ausgelöscht` : 'Noch keine gegnerische Allianz ausgelöscht' };
+}
+
+export function checkWinner(w: World, map: GameMap, log: (e: Omit<LogEntry, 'round'>) => void) {
+  if (w.status !== 'running') return;
+  const active = Object.values(w.players).filter(p => !p.out);
+  let winners: { p: Player; team: string[] }[] = [];
+  for (const p of active) {
+    const m = missionProgress(w, map, p.id);
+    if (!m.done) continue;
+    const teamWin = p.mission === 'allianz' || (p.mission === 'kontinente' && ownedContinents(w, map, [p.id]) < 3);
+    winners.push({ p, team: teamWin && p.alliance ? w.alliances[p.alliance].members : [p.id] });
+  }
+  if (!winners.length && active.length === 1 && Object.keys(w.players).length > 1) winners = [{ p: active[0], team: [active[0].id] }];
+  if (!winners.length) return;
+  // tie: whoever holds more territories
+  winners.sort((a, b) => ownedBy(w, b.p.id).length - ownedBy(w, a.p.id).length);
+  const win = winners[0];
+  w.status = 'ended';
+  w.winner = { players: win.team, mission: win.p.mission, round: w.round };
+  log({ kind: 'mission', text: `${win.p.realm} erfüllt die Mission «${MISSIONS[win.p.mission].title}». ${win.team.length > 1 ? 'Sieg für die ganze Allianz.' : 'Sieg!'}`, who: win.team });
+}
+function ownedContinents(w: World, map: GameMap, owners: string[]) {
+  const conts = [...new Set(Object.values(map).map(t => t.continent))];
+  return conts.filter(c => Object.values(map).filter(t => t.continent === c).every(t => owners.includes(w.territories[t.id].owner ?? ''))).length;
+}
+
+/** Resolve every round that is due. Returns how many rounds were resolved. */
+export function tick(w: World, map: GameMap, now: number): number {
+  let n = 0;
+  while (w.status === 'running' && n < 50) {
+    const active = Object.values(w.players).filter(p => !p.out);
+    const allReady = active.length > 0 && active.every(p => p.ready);
+    if (now < w.roundEndsAt && !allReady) break;
+    resolveRound(w, map, now);
+    n++;
+  }
+  return n;
+}
+
+// ---------- alliances ----------
+export function allianceAction(w: World, pid: string, action: { type: 'create'; name: string } | { type: 'invite'; target: string } | { type: 'accept'; alliance: string } | { type: 'leave' }): Result {
+  const p = w.players[pid];
+  if (!p || p.out) return fail('Du spielst in dieser Welt nicht mehr mit.');
+  if (w.allianceLocked) return fail('Die Allianzen sind fest. Kein Austritt, kein Wechsel, keine Einladungen.');
+  if (action.type === 'create') {
+    if (p.alliance) return fail('Du bist schon in einer Allianz.');
+    const name = action.name.trim().slice(0, 30);
+    if (name.length < 3) return fail('Der Name braucht mindestens 3 Zeichen.');
+    const a: Alliance = { id: 'al' + w.nextId++, name, members: [pid], invites: [] };
+    w.alliances[a.id] = a; p.alliance = a.id;
+    w.log.push({ round: w.round, kind: 'allianz', text: `${p.realm} gründet die Allianz ${name}.`, who: [pid] });
+    return { ok: true, text: `Allianz ${name} gegründet.` };
+  }
+  if (action.type === 'invite') {
+    const a = p.alliance ? w.alliances[p.alliance] : null;
+    if (!a) return fail('Du bist in keiner Allianz.');
+    if (a.members.length + a.invites.length >= MAX_ALLIANCE) return fail(`Höchstens ${MAX_ALLIANCE} Reiche pro Allianz.`);
+    const t = w.players[action.target];
+    if (!t || t.out) return fail('Dieses Reich gibt es nicht.');
+    if (t.alliance) return fail(`${t.realm} ist schon in einer Allianz.`);
+    if (!a.invites.includes(t.id)) a.invites.push(t.id);
+    return { ok: true, text: `${t.realm} ist eingeladen.` };
+  }
+  if (action.type === 'accept') {
+    const a = w.alliances[action.alliance];
+    if (!a || !a.invites.includes(pid)) return fail('Keine Einladung gefunden.');
+    if (p.alliance) return fail('Du bist schon in einer Allianz.');
+    if (a.members.length >= MAX_ALLIANCE) return fail(`Die Allianz hat schon ${MAX_ALLIANCE} Mitglieder.`);
+    a.invites = a.invites.filter(x => x !== pid); a.members.push(pid); p.alliance = a.id;
+    for (const o of Object.values(w.alliances)) o.invites = o.invites.filter(x => x !== pid);
+    w.log.push({ round: w.round, kind: 'allianz', text: `${p.realm} tritt der Allianz ${a.name} bei.`, who: a.members });
+    return { ok: true, text: `Willkommen in der Allianz ${a.name}.` };
+  }
+  if (action.type === 'leave') {
+    const a = p.alliance ? w.alliances[p.alliance] : null;
+    if (!a) return fail('Du bist in keiner Allianz.');
+    a.members = a.members.filter(m => m !== pid); p.alliance = null;
+    if (!a.members.length) delete w.alliances[a.id];
+    w.log.push({ round: w.round, kind: 'allianz', text: `${p.realm} verlässt die Allianz ${a.name}.`, who: [pid] });
+    return { ok: true, text: `Du hast ${a.name} verlassen.` };
+  }
+  return fail('Unbekannte Aktion.');
+}
