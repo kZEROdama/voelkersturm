@@ -27,7 +27,7 @@ const clampZ = (z: number) => Math.max(ZMIN, Math.min(ZMAX, z));
 /** 0 … 100: how far we zoomed in, on a log scale */
 const zoomPct = (z: number) => Math.max(0, Math.min(100, Math.log(z / ZMIN) / Math.log(17.5) * 100));
 
-export function MapView({ view, selected, onSelect, moveFrom, sailFrom, showNumbers, showTroops = true, focus }: { view: View; selected: string | null; onSelect: (id: string) => void; moveFrom: string | null; sailFrom?: string | null; showNumbers: boolean; showTroops?: boolean; focus?: { id: string; n: number } | null }) {
+export function MapView({ view, selected, onSelect, moveFrom, sailFrom, showNumbers, showTroops = true, focus, onHarbour }: { onHarbour?: (id: string) => void; view: View; selected: string | null; onSelect: (id: string) => void; moveFrom: string | null; sailFrom?: string | null; showNumbers: boolean; showTroops?: boolean; focus?: { id: string; n: number } | null }) {
   const [geo, setGeo] = useState<Geo | null>(null);
   const [cam, setCam] = useState({ lon: 10, lat: 30, z: 1 });
   const drag = useRef<{ x: number; y: number; lon: number; lat: number; moved: boolean } | null>(null);
@@ -143,7 +143,10 @@ export function MapView({ view, selected, onSelect, moveFrom, sailFrom, showNumb
           const own = color[tv.owner ?? ''] ?? '#9fb0c0', f = tv.fleet, fish = tv.buildings.fischerei || 0;
           const ships = f ? [...Array(Math.min(f.trans, 5)).fill('t'), ...Array(Math.min(f.war, 5)).fill('w')] : [];
           return <g key={'h' + P.id} pointerEvents="none">
-            <circle cx={P.x} cy={P.y} r={7 * us} fill="#0f1720" stroke={own} strokeWidth={1.5 * us} /><text x={P.x} y={P.y + 3.6 * us} fontSize={9.5 * us} textAnchor="middle">⚓</text>
+            <g pointerEvents="all" style={{ cursor: 'pointer' }} onClick={e => { e.stopPropagation(); if (drag.current?.moved) return; if (!moveFrom && tv.owner && tv.owner === view.me?.id && onHarbour) onHarbour(P.id); else onSelect(P.id); }}>
+              <title>{`Hafen ${MAP[P.id].name}${tv.owner === view.me?.id ? ' · klicken zum Ausbauen und Schiffe bauen' : ''}`}</title>
+              <circle cx={P.x} cy={P.y} r={7 * us} fill="#0f1720" stroke={own} strokeWidth={1.5 * us} /><text x={P.x} y={P.y + 3.6 * us} fontSize={9.5 * us} textAnchor="middle">⚓</text>
+            </g>
             {detail && ships.map((k, i) => {
               const a = P.ang + (i - (ships.length - 1) / 2) * 0.38, r = 17 * us;
               return <g key={i} transform={`translate(${P.x + Math.cos(a) * r} ${P.y + Math.sin(a) * r}) scale(${1.5 * us}) rotate(${(a * 180) / Math.PI + 90})`}>{k === 'w' ? boat('#5a3f26', own) : boat('#6b4a2b', '#d9c9a3')}</g>;

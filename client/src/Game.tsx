@@ -7,6 +7,7 @@ import { TerritoryPanel } from './TerritoryPanel';
 import { Realm } from './Realm';
 import { Market } from './Market';
 import { CityStrip } from './CityStrip';
+import { HarbourPanel } from './Harbour';
 import { AllianceChat, Chat } from './AllianceChat';
 import { MAP } from '../../shared/map';
 import { MISSIONS, MODE, RES, RES_ICON, RES_LABEL, ROMAN, STAGE_NAMES } from '../../shared/rules';
@@ -22,6 +23,7 @@ export function Game({ id, me, onBack }: { id: number; me: Me; onBack: () => voi
   const [toast, setToast] = useState<{ text: string; bad?: boolean } | null>(null);
   const [tab, setTab] = useState<Tab>('karte');
   const [sel, setSel] = useState<string | null>(null);
+  const [harbour, setHarbour] = useState<string | null>(null);
   const [moveFrom, setMoveFrom] = useState<string | null>(null);
   const [rankOpen, setRankOpen] = useState(true);
   const [focus, setFocus] = useState<{ id: string; n: number } | null>(null);
@@ -64,7 +66,7 @@ export function Game({ id, me, onBack }: { id: number; me: Me; onBack: () => voi
 
   const w = view.world, my = view.me;
   const left = w.roundEndsAt - (now + skew.current);
-  const select = (tid: string) => { setSel(tid); if (moveFrom && tid === moveFrom) setMoveFrom(null); setTab('karte'); };
+  const select = (tid: string) => { setHarbour(null); setSel(tid); if (moveFrom && tid === moveFrom) setMoveFrom(null); setTab('karte'); };
   const ranking = [...view.players].sort((a, b) => b.territories - a.territories);
 
   return (
@@ -108,7 +110,7 @@ export function Game({ id, me, onBack }: { id: number; me: Me; onBack: () => voi
               {!moveFrom && <span className="fine">Ziehen dreht die Weltkugel, Mausrad oder Doppelklick zoomt. Je näher du zoomst, desto grösser werden Städte, Truppen und Losnummern. Das Symbol an der Losnummer zeigt die Spezialität.</span>}
             </div>
             <div className="mapbox">
-              <MapView view={view} selected={sel} onSelect={select} moveFrom={moveFrom} showNumbers={numbers} showTroops={troopsOn} focus={focus} />
+              <MapView view={view} selected={sel} onSelect={select} moveFrom={moveFrom} showNumbers={numbers} showTroops={troopsOn} focus={focus} onHarbour={hid => { setMoveFrom(null); setSel(hid); setHarbour(hid); }} />
               <div className="mapside">
                 <div className="mapcard">
                   <button className="mapcard-head" onClick={() => setRankOpen(o => !o)} aria-expanded={rankOpen}><span>Rangliste · Anteil der Welt</span><span>{rankOpen ? '▾' : '▴'}</span></button>
@@ -126,7 +128,8 @@ export function Game({ id, me, onBack }: { id: number; me: Me; onBack: () => voi
             </div>
             <CityStrip view={view} selected={sel} onShow={show} send={send} />
           </div>
-          <aside>{sel ? <TerritoryPanel key={sel + (moveFrom ?? '')} view={view} id={sel} send={send} moveFrom={moveFrom} setMoveFrom={f => { setMoveFrom(f); }} /> : <div className="panel"><p className="fine">Klicke ein Gebiet auf der Karte an.</p>{my?.capital && <button className="btn-gold" onClick={() => show(my.capital!)}>Zu meiner Hauptstadt</button>}</div>}</aside>
+          <aside>{harbour && sel === harbour && !moveFrom && view.territories[harbour]?.owner === view.me?.id && view.territories[harbour].buildings.hafen ? <div className="panel"><div className="row-between"><h2 className="serif">⚓ {MAP[harbour].name}</h2><button className="link" onClick={() => setHarbour(null)}>Zum Gebiet</button></div><HarbourPanel view={view} id={harbour} send={send} /></div>
+            : sel ? <TerritoryPanel key={sel + (moveFrom ?? '')} view={view} id={sel} send={send} moveFrom={moveFrom} setMoveFrom={f => { setMoveFrom(f); }} /> : <div className="panel"><p className="fine">Klicke ein Gebiet auf der Karte an.</p>{my?.capital && <button className="btn-gold" onClick={() => show(my.capital!)}>Zu meiner Hauptstadt</button>}</div>}</aside>
         </div>
       )}
       {tab === 'reich' && <Realm view={view} send={send} post={post} onShow={show} />}
