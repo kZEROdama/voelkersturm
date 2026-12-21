@@ -277,13 +277,20 @@ export function createApp(store: Store, opts: { secureCookies?: boolean; cronKey
   }));
   app.post('/api/invites/:id/decline', wrap(async req => { const u = await needUser(req); await store.dropInvite(worldId(req), u.id); return { ok: true }; }));
 
+  // ---------- chat: world, own alliance, private between two realms (dm:p1:p2) ----------
+  const mayRead = (w: World, pid: string, channel: string) => {
+    if (channel === 'welt') return true;
+    if (channel === w.players[pid].alliance) return true;
+    const m = channel.match(/^dm:(p\d+):(p\d+)$/);
+    return !!m && m[1] < m[2] && (m[1] === pid || m[2] === pid) && !!w.players[m[1]] && !!w.players[m[2]];
+  };
   // ---------- chat ----------
   app.get('/api/worlds/:id/chat', wrap(async req => {
     const u = await needUser(req); const id = worldId(req);
     const row = await store.loadWorld(id); if (!row) throw new HttpError(404, 'Diese Welt gibt es nicht.');
     const p = playerOf(row.data, u.id); if (!p) throw new HttpError(403, 'Du spielst in dieser Welt nicht mit.');
     const channel = String(req.query.channel || 'welt');
-    if (channel !== 'welt' && channel !== p.alliance) throw new HttpError(403, 'Kein Zugang zu diesem Chat.');
+    if (!mayRead(row.data, p.id, channel)) throw new HttpError(403, 'Kein Zugang zu diesem Chat.');
     return store.chat(id, channel, Number(req.query.since) || 0);
   }));
   const lastMsg = new Map<string, number>();
@@ -292,11 +299,11 @@ export function createApp(store: Store, opts: { secureCookies?: boolean; cronKey
     const row = await store.loadWorld(id); if (!row) throw new HttpError(404, 'Diese Welt gibt es nicht.');
     const p = playerOf(row.data, u.id); if (!p) throw new HttpError(403, 'Du spielst in dieser Welt nicht mit.');
     const channel = String(req.body?.channel || 'welt');
-    if (channel !== 'welt' && channel !== p.alliance) throw new HttpError(403, 'Kein Zugang zu diesem Chat.');
+    if (!mayRead(row.data, p.id, channel)) throw new HttpError(403, 'Kein Zugang zu diesem Chat.');
     const text = String(req.body?.text ?? '').trim().slice(0, 500);
     if (!text) throw bad('Leere Nachricht.');
     const key = id + ':' + u.id; const now = Date.now();
-    if (now - (lastMsg.get(key) || 0) < 3000) throw new HttpError(429, 'Bitte kurz warten: höchstens 1 Nachricht alle 3 Sekunden.');
+    if (now - (lastMsg.get(key) || 0) < 5000) throw new HttpError(429, 'Bitte kurz warten: höchstens 1 Nachricht alle 5 Sekunden.');
     lastMsg.set(key, now);
     return store.addChat({ worldId: id, channel, playerId: p.id, realm: p.realm, text, at: now });
   }));

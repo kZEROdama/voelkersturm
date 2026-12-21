@@ -1,8 +1,8 @@
 // Computer opponents: one simple, readable plan per round. Uses only the normal orders, so the computer follows the same rules as people.
-import { BUILDINGS, RES, STORAGE_CAP, UNITS, UNIT_COST, stageCost } from './rules';
+import { BUILDINGS, MAX_ALLIANCE, MODE, RES, SHIPS, SOLDIERS_PER_TRANSPORT, STORAGE_CAP, UNITS, UNIT_COST, stageCost } from './rules';
 import type { Stock, Troops, Unit } from './rules';
 import type { World } from './types';
-import { applyOrder, capacity, forecast, friendly, generalsFree, neighbours, ownedBy, total, trainLimit } from './engine';
+import { allianceAction, applyOrder, berths, berthsUsed, capacity, forecast, friendly, generalsFree, neighbours, ownedBy, seaRounds, total, trainLimit } from './engine';
 import type { GameMap } from './engine';
 
 /** Attack only when the own power is clearly higher than the defence. */
@@ -18,7 +18,7 @@ export function aiTurn(w: World, map: GameMap, pid: string) {
   if (!p || p.out || w.status !== 'running') return;
   const own = () => ownedBy(w, pid);
   const harbourAt = (id: string) => !!w.territories[id].buildings.hafen;
-  const foreignNeighbours = (id: string) => neighbours(map, id, harbourAt(id)).filter(n => !friendly(w, pid, w.territories[n].owner));
+  const foreignNeighbours = (id: string) => neighbours(map, id, false).filter(n => !friendly(w, pid, w.territories[n].owner));
   const enemyNeighbours = (id: string) => foreignNeighbours(id).filter(n => w.territories[n].owner !== null);
   const targeted = new Set(w.armies.filter(a => a.owner === pid && a.attack).map(a => a.path[a.path.length - 1]));
   const incoming = (id: string) => w.armies.filter(a => a.owner === pid && !a.attack && a.path[a.path.length - 1] === id).reduce((s, a) => s + total(a.troops), 0);
@@ -41,7 +41,7 @@ export function aiTurn(w: World, map: GameMap, pid: string) {
   // harbours open the sea routes: one at a time, the strongest coastal territory first
   if (p.stage >= 2 && !mine.some(id => w.territories[id].jobs.some(j => j.building === 'hafen'))) {
     const landTargets = mine.some(id => map[id].land.some(n => !friendly(w, pid, w.territories[n].owner)));
-    const coast = mine.filter(id => map[id].coastal && !harbourAt(id)).sort((a, b) => total(w.territories[b].troops) - total(w.territories[a].troops))[0];
+    const coast = mine.filter(id => map[id].port && !harbourAt(id)).sort((a, b) => total(w.territories[b].troops) - total(w.territories[a].troops))[0];
     if (coast && (!landTargets || canPay(p.stock, BUILDINGS.hafen.cost(1), 3))) applyOrder(w, map, pid, { type: 'build', at: coast, building: 'hafen' });
   }
   // town rights for border villages: villages hold only 50 soldiers
@@ -70,7 +70,7 @@ export function aiTurn(w: World, map: GameMap, pid: string) {
     const targets = new Set(own().flatMap(foreignNeighbours));
     for (const to of targets) {
       if (targeted.has(to)) continue;
-      const parts = own().filter(f => !used.has(f) && neighbours(map, f, harbourAt(f)).includes(to)).map(from => ({ from, troops: sendable(from) })).filter((x): x is { from: string; troops: Troops } => !!x.troops)
+      const parts = own().filter(f => !used.has(f) && neighbours(map, f, false).includes(to)).map(from => ({ from, troops: sendable(from) })).filter((x): x is { from: string; troops: Troops } => !!x.troops)
         .sort((a, b) => total(b.troops) - total(a.troops)).slice(0, Math.max(1, generalsFree(w, pid)));
       if (!parts.length) continue;
       const sum = Object.fromEntries(UNITS.map(u => [u, parts.reduce((s, x) => s + x.troops[u], 0)])) as Troops;
@@ -94,18 +94,59 @@ export function aiTurn(w: World, map: GameMap, pid: string) {
   const front = new Set(own().filter(id => foreignNeighbours(id).length));
   if (front.size) {
     const dist: Record<string, number> = {}; const q = [...front]; for (const f of front) dist[f] = 0;
-    while (q.length) { const x = q.shift()!; for (const y of neighbours(map, x, harbourAt(x))) if (w.territories[y].owner === pid && dist[y] === undefined) { dist[y] = dist[x] + 1; q.push(y); } }
+    while (q.length) { const x = q.shift()!; for (const y of neighbours(map, x, false)) if (w.territories[y].owner === pid && dist[y] === undefined) { dist[y] = dist[x] + 1; q.push(y); } }
     for (const from of own()) {
       if (generalsFree(w, pid) <= 0) break;
       if (used.has(from) || front.has(from) || dist[from] === undefined) continue;
       const t = w.territories[from]; const n = total(t.troops) - GARRISON_MIN;
       if (n < 20) continue;
-      const to = neighbours(map, from, harbourAt(from)).filter(y => w.territories[y].owner === pid && dist[y] !== undefined && dist[y] < dist[from])
+      const to = neighbours(map, from, false).filter(y => w.territories[y].owner === pid && dist[y] !== undefined && dist[y] < dist[from])
         .map(y => ({ y, free: capacity(w, y) - total(w.territories[y].troops) - total(w.territories[y].training) - incoming(y) })).sort((a, b) => b.free - a.free)[0];
       if (!to || to.free < 20) continue;
       const k = Math.min(n, to.free) / total(t.troops);
       const troops = Object.fromEntries(UNITS.map(u => [u, Math.floor(t.troops[u] * k)])) as Troops;
       if (total(troops) > 0 && applyOrder(w, map, pid, { type: 'move', from, to: to.y, troops }).ok) used.add(from);
+    }
+  }
+
+  // 4c. Harbours: fishing, transporters, landings over the sea
+  const ports = own().filter(harbourAt);
+  for (const id of ports) {
+    const t = w.territories[id], lvl = (t.buildings.fischerei || 0) + 1;
+    if (lvl <= BUILDINGS.fischerei.max && !t.jobs.some(j => j.building === 'fischerei') && canPay(p.stock, BUILDINGS.fischerei.cost(lvl), 2)) applyOrder(w, map, pid, { type: 'build', at: id, building: 'fischerei' });
+    const landLocked = !own().some(x => map[x].land.some(n => !friendly(w, pid, w.territories[n].owner)));
+    const want = landLocked ? 4 : 2;
+    const fleet = (t.fleet?.trans ?? 0) + t.jobs.filter(j => j.ship === 'trans').length;
+    if (p.stage >= SHIPS.trans.minStage && fleet < want && berthsUsed(t) < berths(t) && canPay(p.stock, SHIPS.trans.cost, landLocked ? 1 : 3)) applyOrder(w, map, pid, { type: 'ship', at: id, ship: 'trans' });
+    if (p.stage >= SHIPS.war.minStage && (t.fleet?.war ?? 0) < 2 && berthsUsed(t) < berths(t) && canPay(p.stock, SHIPS.war.cost, 4)) applyOrder(w, map, pid, { type: 'ship', at: id, ship: 'war' });
+  }
+  for (const from of ports) {
+    if (generalsFree(w, pid) <= 0 || used.has(from)) continue;
+    const t = w.territories[from], trans = t.fleet?.trans ?? 0;
+    const troops = sendable(from);
+    if (!trans || !troops) continue;
+    const k = Math.min(1, (trans * SOLDIERS_PER_TRANSPORT) / total(troops));
+    const load = Object.fromEntries(UNITS.map(u => [u, Math.floor(troops[u] * k)])) as Troops;
+    let best: { to: string; score: number } | null = null;
+    for (const [to, m] of Object.entries(map)) {
+      if (!m.port || to === from || friendly(w, pid, w.territories[to].owner) || targeted.has(to)) continue;
+      const rounds = seaRounds(map, from, to, p.stage); if (rounds > 4) continue;
+      const f = forecast(w, map, pid, load, to);
+      const ratio = f.pd <= 0 ? 99 : f.pa / f.pd;
+      if (ratio < ATTACK_RATIO + 0.3) continue;
+      const score = ratio / rounds + missionBonus(w, map, pid, to);
+      if (!best || score > best.score) best = { to, score };
+    }
+    if (best && applyOrder(w, map, pid, { type: 'sail', from, to: best.to, troops: load, escort: Math.min(t.fleet?.war ?? 0, 2) }).ok) { used.add(from); targeted.add(best.to); }
+  }
+
+  // 4d. Alliances: accept an invitation, or found one with another computer before they are fixed
+  if (!w.allianceLocked && !p.alliance) {
+    const inv = Object.values(w.alliances).find(a => a.invites.includes(pid) && a.members.length < MAX_ALLIANCE);
+    if (inv) allianceAction(w, pid, { type: 'accept', alliance: inv.id });
+    else if (w.round >= MODE[w.mode].allianceLockRound - 2) {
+      const r = allianceAction(w, pid, { type: 'create', name: 'Bund von ' + p.realm });
+      if (r.ok) { const mate = Object.values(w.players).find(q => q.cpu && !q.out && !q.alliance && q.id !== pid); if (mate) allianceAction(w, pid, { type: 'invite', target: mate.id }); }
     }
   }
 

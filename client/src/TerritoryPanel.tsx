@@ -6,10 +6,11 @@ import type { Building, Troops, Unit } from '../../shared/rules';
 import { combatRound, costText, stageMult } from '../../shared/engine';
 import type { Order } from '../../shared/types';
 import { fmt } from './util';
+import { HarbourPanel } from './Harbour';
 
 const sum = (t: Partial<Troops> | null) => (t ? UNITS.reduce((s, u) => s + (t[u] || 0), 0) : 0);
 
-export function TerritoryPanel({ view, id, send, moveFrom, setMoveFrom }: { view: View; id: string; send: (o: Order) => Promise<boolean>; moveFrom: string | null; setMoveFrom: (id: string | null) => void }) {
+export function TerritoryPanel({ view, id, send, moveFrom, setMoveFrom, onSail }: { view: View; id: string; send: (o: Order) => Promise<boolean>; moveFrom: string | null; setMoveFrom: (id: string | null) => void; onSail: (id: string) => void }) {
   const m = MAP[id], t = view.territories[id], me = view.me;
   const owner = view.players.find(p => p.id === t.owner);
   const mine = !!me && t.owner === me.id;
@@ -24,7 +25,7 @@ export function TerritoryPanel({ view, id, send, moveFrom, setMoveFrom }: { view
   return (
     <div className="panel">
       <div className="row-between"><h2 className="serif">{m.name}</h2>{owner && <span className="chip" style={{ borderColor: owner.color }}>{owner.realm}</span>}</div>
-      <p className="fine">{CITY_LABEL[t.city]}{t.ruin ? ' (Ruine)' : ''} · {TERRAIN_LABEL[m.terrain]}{TERRAIN_BONUS[m.terrain] ? ` (+${TERRAIN_BONUS[m.terrain] * 100} % Verteidigung)` : ''} · {CONTINENTS[m.continent]}{m.coastal ? ' · Küste' : ''} · Losnummer <b>{t.number}</b></p>
+      <p className="fine">{CITY_LABEL[t.city]}{t.ruin ? ' (Ruine)' : ''} · {TERRAIN_LABEL[m.terrain]}{TERRAIN_BONUS[m.terrain] ? ` (+${TERRAIN_BONUS[m.terrain] * 100} % Verteidigung)` : ''} · {CONTINENTS[m.continent]}{m.port ? (t.buildings.hafen ? ` · ⚓ Hafen ${t.buildings.hafen}` : ' · Küste') : ''} · Losnummer <b>{t.number}</b></p>
       <div className="harvest">
         {RES.map(k => <div key={k} title={`${k}: ${hitHarvest(k, false)} pro Runde, ${hitHarvest(k, true)} wenn die ${t.number} gezogen wird`}><span>{RES_ICON[k]}</span><b>{hitHarvest(k, false)}</b><small>/{hitHarvest(k, true)}</small></div>)}
       </div>
@@ -33,7 +34,8 @@ export function TerritoryPanel({ view, id, send, moveFrom, setMoveFrom }: { view
         <div className="troops">{UNITS.map(u => <div key={u}><span>{UNIT_ICON[u]} {UNIT_LABEL[u]}</span><b>{fmt(t.troops![u])}</b>{t.training[u] ? <small> +{t.training[u]}</small> : null}</div>)}</div>
       ) : <p className="fine">Unbekannt: Hier hast du keine Späher in der Nähe.</p>}
       {Object.keys(t.buildings).length > 0 && <p className="fine">Gebäude: {(Object.keys(t.buildings) as Building[]).map(b => BUILDINGS[b].label + (BUILDINGS[b].max > 1 ? ' ' + t.buildings[b] : '')).join(', ')}</p>}
-      {mine && t.jobs.length > 0 && <p className="fine">Im Bau: {t.jobs.map(j => (j.kind === 'stage' ? `Rathaus ${ROMAN[j.level - 1]}` : BUILDINGS[j.building!].label) + ` (noch ${j.left} ${j.left === 1 ? 'Runde' : 'Runden'})`).join(', ')}</p>}
+      {!mine && t.fleet && (t.fleet.trans + t.fleet.war > 0) && <p className="fine">Im Hafen: {t.fleet.trans} Transporter, {t.fleet.war} Kriegsschiffe</p>}
+      {mine && t.jobs.length > 0 && <p className="fine">Im Bau: {t.jobs.map(j => (j.kind === 'stage' ? `Rathaus ${ROMAN[j.level - 1]}` : j.kind === 'ship' ? (j.ship === 'war' ? 'Kriegsschiff' : 'Transportschiff') : BUILDINGS[j.building!].label + (BUILDINGS[j.building!].max > 1 ? ' ' + j.level : '')) + ` (noch ${j.left} ${j.left === 1 ? 'Runde' : 'Runden'})`).join(', ')}</p>}
 
       {mine && me && (
         <>
@@ -57,7 +59,7 @@ export function TerritoryPanel({ view, id, send, moveFrom, setMoveFrom }: { view
               if (b === 'stadtrechte' && t.city !== 'dorf') return null;
               if (lvl > def.max) return null;
               if (def.needs && !def.needs.includes(t.city)) return null;
-              if (b === 'hafen' && !m.coastal) return null;
+              if (b === 'fischerei' || (b === 'hafen' && (!m.port || t.buildings.hafen))) return null;
               const locked = me.stage < def.minStage;
               return (
                 <div key={b} className="build">
@@ -67,6 +69,7 @@ export function TerritoryPanel({ view, id, send, moveFrom, setMoveFrom }: { view
               );
             })}
           </div>
+          {!!t.buildings.hafen && <HarbourPanel view={view} id={id} send={send} onSail={() => onSail(id)} />}
         </>
       )}
       {!mine && me && <p className="fine">Um hier anzugreifen: Wähle eines deiner Gebiete, klicke «Truppen bewegen» und dann dieses Gebiet.</p>}
@@ -78,7 +81,7 @@ function MoveDialog({ view, from, to, send, close }: { view: View; from: string;
   const src = view.territories[from], dst = view.territories[to], me = view.me!;
   const [pick, setPick] = useState<Troops>({ ...(src.troops as Troops) });
   const attack = dst.owner !== me.id;
-  const allied = !!dst.owner && dst.owner !== me.id && view.alliances.find(a => a.id === me.alliance)?.members.includes(dst.owner);
+  const allied = !!dst.owner && dst.owner !== me.id && !!view.alliances.find(a => a.id === me.alliance)?.members.includes(dst.owner);
   let forecast: null | { pa: number; pd: number; att: number; def: number } = null;
   if (attack && dst.troops) {
     const defStage = view.players.find(p => p.id === dst.owner)?.stage ?? 1;
@@ -91,7 +94,7 @@ function MoveDialog({ view, from, to, send, close }: { view: View; from: string;
   return (
     <div className="panel">
       <h2 className="serif">{attack ? 'Angriff' : 'Verlegen'}: {MAP[from].name} → {MAP[to].name}</h2>
-      {allied && <p className="error">In Gebiete von Verbündeten kannst du keine Truppen schicken.</p>}
+      {allied && <p className="warn">Das ist ein Mitglied deiner Allianz. Ein Angriff ist erlaubt, steht aber als Verrat in der Chronik.</p>}
       {UNITS.map(u => (
         <label key={u} className="slider">
           <span>{UNIT_ICON[u]} {UNIT_LABEL[u]}</span>
@@ -107,8 +110,8 @@ function MoveDialog({ view, from, to, send, close }: { view: View; from: string;
         </div>
       )}
       {attack && !dst.troops && <p className="fine">Die Truppen dort sind unbekannt.</p>}
-      <p className="fine">Fremdes Land kann man nicht durchqueren. Übers Meer geht es nur von einem eigenen Hafen aus. Unterwegs kostet jeder Soldat 1 Nahrung pro Runde.</p>
-      <div className="row-end"><button className="btn-ghost-dark" onClick={close}>Abbrechen</button><button className="btn-gold" disabled={!!allied || sum(pick) === 0} onClick={go}>{attack ? 'Angreifen' : 'Verlegen'}</button></div>
+      <p className="fine">Fremdes Land kann man nicht durchqueren, auch nicht das von Verbündeten. Übers Meer geht es nur mit Transportern aus einem eigenen Hafen. Unterwegs kostet jeder Soldat 1 Nahrung pro Runde.</p>
+      <div className="row-end"><button className="btn-ghost-dark" onClick={close}>Abbrechen</button><button className="btn-gold" disabled={sum(pick) === 0} onClick={go}>{attack ? 'Angreifen' : 'Verlegen'}</button></div>
     </div>
   );
 }

@@ -3,10 +3,11 @@ import {
   BARRACKS_TRAIN_BONUS, BUILDINGS, CITY_CAP, CITY_GOAL, CITY_PROD, COUNTER_BONUS, FORTRESS_BONUS, FORTRESS_CAP, HARVEST_BASE, HARVEST_MISS,
   KRAFT, LAND_GOAL, LOSS_FACTOR, MAX_ALLIANCE, MAX_BATTLE_ROUNDS, MAX_PLAYERS, MODE, NEUTRAL_PER_SIZE, NORMAL_ROUND_HOURS, PLAYER_COLORS,
   RES, SIEGE_BREAK, SPEED, STAGE_POWER, START_STOCK, STORAGE_CAP, STRONG_VS, TERRAIN_BONUS, TIMEZONE, TRAIN_PER_ROUND, UNITS, UNIT_COST, UNIT_LABEL,
-  WALL_BONUS, generals, stageCost, CITY_LABEL, ROMAN, STAGE_NAMES, MISSIONS
+  WALL_BONUS, generals, stageCost, CITY_LABEL, ROMAN, STAGE_NAMES, MISSIONS,
+  SHIPS, BERTHS_PER_LEVEL, SOLDIERS_PER_TRANSPORT, FISH_FOOD, SEA_FACTOR, MAX_SEA_ROUNDS, shipKm, CART_SIZE, CART_MAX_ROUND, CART_BONUS, CART_ROUNDS, RES_LABEL
 } from './rules';
-import type { Building, MissionType, Mode, Stock, Troops, Unit } from './rules';
-import type { Alliance, Army, LogEntry, MapTerritory, Order, Player, Territory, World } from './types';
+import type { Building, MissionType, Mode, Res, Stock, Troops, Unit } from './rules';
+import type { Alliance, Army, Fleet, LogEntry, MapTerritory, Order, Player, Territory, World } from './types';
 import { aiTurn } from './ai';
 
 export type GameMap = Record<string, MapTerritory>;
@@ -165,7 +166,19 @@ export const citiesOf = (w: World, pid: string) => ownedBy(w, pid).filter(id => 
 export const allies = (w: World, pid: string): string[] => {
   const a = w.players[pid]?.alliance; return a ? w.alliances[a]?.members.filter(m => m !== pid) ?? [] : [];
 };
-export const friendly = (w: World, pid: string, owner: string | null) => owner === pid || (owner !== null && allies(w, pid).includes(owner));
+/** Only own land is passable. An alliance does not protect: members can attack each other (betrayal is logged). */
+export const friendly = (_w: World, pid: string, owner: string | null) => owner === pid;
+export const fleetOf = (t: Territory): Fleet => (t.fleet ??= { trans: 0, war: 0, fishing: true });
+export const berths = (t: Territory) => (t.buildings.hafen || 0) * BERTHS_PER_LEVEL;
+export const berthsUsed = (t: Territory) => (t.fleet ? t.fleet.trans + t.fleet.war : 0) + t.jobs.filter(j => j.kind === 'ship').length;
+/** Great-circle distance in km between two harbour sites. */
+export function seaKm(map: GameMap, a: string, b: string) {
+  const p = map[a].port, q = map[b].port; if (!p || !q) return Infinity;
+  const r = Math.PI / 180, [l1, f1] = [p[0] * r, p[1] * r], [l2, f2] = [q[0] * r, q[1] * r];
+  const h = Math.sin((f2 - f1) / 2) ** 2 + Math.cos(f1) * Math.cos(f2) * Math.sin((l2 - l1) / 2) ** 2;
+  return 2 * 6371 * Math.asin(Math.min(1, Math.sqrt(h))) * SEA_FACTOR;
+}
+export const seaRounds = (map: GameMap, a: string, b: string, stage: number) => Math.max(1, Math.ceil(seaKm(map, a, b) / shipKm(stage)));
 export function capacity(w: World, id: string) {
   const t = w.territories[id];
   return CITY_CAP[t.city] + (t.buildings.festung ? FORTRESS_CAP : 0);
@@ -187,7 +200,7 @@ export function costText(cost: Partial<Stock>, times = 1) {
   return RES.filter(k => cost[k]).map(k => fmt((cost[k] || 0) * times) + ' ' + ({ holz: 'Holz', stein: 'Stein', eisen: 'Eisen', getreide: 'Getreide', nahrung: 'Nahrung', pferde: 'Pferde', gold: 'Gold' } as Record<string, string>)[k]).join(' · ');
 }
 
-/** Shortest path from `from` to `to`: every step before the target must be own or allied land. Sea steps need a harbour where the ship leaves. */
+/** Shortest path over land from `from` to `to`: every step before the target must be own land. */
 export function findPath(w: World, map: GameMap, pid: string, from: string, to: string): string[] | null {
   const prev: Record<string, string | null> = { [from]: null };
   const q = [from];
@@ -195,8 +208,7 @@ export function findPath(w: World, map: GameMap, pid: string, from: string, to: 
     const x = q.shift()!;
     if (x === to) break;
     if (x !== from && !friendly(w, pid, w.territories[x].owner)) continue; // cannot pass through foreign land
-    const harbour = !!w.territories[x].buildings.hafen && friendly(w, pid, w.territories[x].owner);
-    for (const y of neighbours(map, x, harbour)) if (!(y in prev)) { prev[y] = x; q.push(y); }
+    for (const y of neighbours(map, x, false)) if (!(y in prev)) { prev[y] = x; q.push(y); } // over the sea only by ship
   }
   if (!(to in prev)) return null;
   const path: string[] = []; let c: string | null = to;
@@ -223,6 +235,7 @@ export function applyOrder(w: World, map: GameMap, pid: string, o: Order): Resul
     cap.jobs.push({ kind: 'stage', level: p.stage + 1, left: rounds });
     return { ok: true, text: `Rathaus Stufe ${ROMAN[p.stage]} (${STAGE_NAMES[p.stage]}) wird gebaut, fertig in ${rounds} ${rounds === 1 ? 'Runde' : 'Runden'}.` };
   }
+  if (o.type === 'cart') return sendCart(w, p, o.to, o.res, o.n);
   const at = 'at' in o ? o.at : o.from;
   const t = w.territories[at];
   if (!t || t.owner !== pid) return fail('Dieses Gebiet gehört dir nicht.');
@@ -234,7 +247,8 @@ export function applyOrder(w: World, map: GameMap, pid: string, o: Order): Resul
     if (b.needs && !b.needs.includes(t.city)) return fail(`${b.label} geht nur in einer ${b.needs.map(c => CITY_LABEL[c]).join(' oder ')}.`);
     if (lvl > b.max) return fail(`${b.label} ist schon fertig ausgebaut.`);
     if (p.stage < b.minStage) return fail(`${b.label} braucht Rathaus Stufe ${ROMAN[b.minStage - 1]}.`);
-    if (o.building === 'hafen' && !map[at].coastal) return fail('Ein Hafen geht nur an der Küste.');
+    if (o.building === 'hafen' && !map[at].port) return fail('Ein Hafen geht nur an der Küste.');
+    if (o.building === 'fischerei' && !t.buildings.hafen) return fail('Eine Fischerei braucht zuerst einen Hafen.');
     if (t.jobs.some(j => j.building === o.building)) return fail(`${b.label} wird hier schon gebaut.`);
     if (t.jobs.filter(j => j.kind === 'building').length >= 2) return fail('Hier laufen schon 2 Bauaufträge.');
     const cost = b.cost(lvl);
@@ -265,6 +279,45 @@ export function applyOrder(w: World, map: GameMap, pid: string, o: Order): Resul
     w.log.push({ round: w.round, kind: 'kampf', text: `${p.realm} schleift die Stadt in ${map[at].name}.`, who: [pid], at });
     return { ok: true, text: `Die Stadt in ${map[at].name} ist geschleift. Zerstörte Städte: ${p.razed}.` };
   }
+  if (o.type === 'ship') {
+    const def = SHIPS[o.ship];
+    if (!def) return fail('Unbekanntes Schiff.');
+    if (!t.buildings.hafen) return fail('Schiffe baut man im Hafen. Hier gibt es keinen.');
+    if (p.stage < def.minStage) return fail(`${def.label} braucht Rathaus Stufe ${ROMAN[def.minStage - 1]}.`);
+    if (berthsUsed(t) >= berths(t)) return fail('Der Hafen ist voll: erst ausbauen oder Schiffe auslaufen lassen.');
+    if (!canPay(p.stock, def.cost)) return fail('Es fehlen Rohstoffe: ' + costText(def.cost));
+    pay(p.stock, def.cost);
+    t.jobs.push({ kind: 'ship', ship: o.ship, level: 1, left: def.rounds });
+    return { ok: true, text: `${def.label} im Hafen ${map[at].name}, fertig nächste Runde.` };
+  }
+  if (o.type === 'fishing') {
+    if (!t.buildings.fischerei) return fail('Hier gibt es keine Fischerei.');
+    fleetOf(t).fishing = !!o.on;
+    return { ok: true, text: o.on ? `${t.buildings.fischerei} Fischerboote laufen aus: +${t.buildings.fischerei * FISH_FOOD} Nahrung pro Runde.` : 'Die Fischerboote bleiben im Hafen.' };
+  }
+  if (o.type === 'sail') {
+    const n = total(o.troops), f = fleetOf(t);
+    if (!t.buildings.hafen) return fail('Übers Meer geht es nur von einem eigenen Hafen aus.');
+    if (n <= 0) return fail('Keine Truppen ausgewählt.');
+    for (const u of UNITS) if ((o.troops[u] || 0) < 0 || (o.troops[u] || 0) > t.troops[u]) return fail(`So viele ${UNIT_LABEL[u]} stehen nicht in ${map[at].name}.`);
+    const need = Math.ceil(n / SOLDIERS_PER_TRANSPORT);
+    if (need > f.trans) return fail(`Zu wenige Transporter: ${n} Soldaten brauchen ${need}, im Hafen liegen ${f.trans}. Pro Transporter ${SOLDIERS_PER_TRANSPORT} Soldaten.`);
+    const escort = Math.max(0, Math.floor(o.escort || 0));
+    if (escort > f.war) return fail(`Im Hafen liegen nur ${f.war} Kriegsschiffe.`);
+    const dest = map[o.to];
+    if (!dest || !dest.port || o.to === at) return fail('Ziel ist keine fremde Küste.');
+    const rounds = seaRounds(map, at, o.to, p.stage);
+    if (rounds > MAX_SEA_ROUNDS) return fail(`${dest.name} ist zu weit: ${rounds} Runden auf See, höchstens ${MAX_SEA_ROUNDS}.`);
+    if (generalsFree(w, pid) <= 0) return fail('Kein Heerführer frei. Jede Truppenbewegung braucht einen.');
+    const target = w.territories[o.to];
+    const attack = target.owner !== pid;
+    if (!attack && total(target.troops) + total(target.training) + n > capacity(w, o.to)) return fail(`In ${dest.name} ist nicht genug Platz.`);
+    const troops = { ...noTroops(), ...o.troops };
+    for (const u of UNITS) t.troops[u] -= troops[u];
+    f.trans -= need; f.war -= escort;
+    w.armies.push({ id: 'a' + w.nextId++, owner: pid, troops, path: [o.to], from: at, at, attack, battleRounds: 0, size0: n, created: w.round, sea: { port: at, trans: need, war: escort, left: rounds, total: rounds } });
+    return { ok: true, text: `${fmt(n)} Soldaten auf ${need} ${need === 1 ? 'Transporter' : 'Transportern'}${escort ? ` mit ${escort} Kriegsschiffen` : ''} ${attack ? 'zur Landung bei' : 'nach'} ${dest.name}, ${rounds === 1 ? 'Ankunft nächste Runde' : `Ankunft in ${rounds} Runden`}.` };
+  }
   if (o.type === 'move') {
     const n = total(o.troops);
     if (n <= 0) return fail('Keine Truppen ausgewählt.');
@@ -275,7 +328,6 @@ export function applyOrder(w: World, map: GameMap, pid: string, o: Order): Resul
     if (!path) return fail(`${map[o.to]?.name ?? 'Das Ziel'} ist von hier nicht erreichbar. Fremdes Land kann man nicht durchqueren, übers Meer braucht es einen Hafen.`);
     const target = w.territories[o.to];
     const attack = !friendly(w, pid, target.owner);
-    if (!attack && target.owner !== pid) return fail('In Gebiete von Verbündeten kannst du keine Truppen verlegen.');
     if (!attack && total(target.troops) + total(target.training) + n > capacity(w, o.to)) return fail(`In ${map[o.to].name} ist nicht genug Platz.`);
     const troops = { ...noTroops(), ...o.troops };
     for (const u of UNITS) t.troops[u] -= troops[u];
@@ -293,8 +345,13 @@ export function cancelArmy(w: World, pid: string, armyId: string): Result {
   const a = w.armies[i];
   if (a.at === a.from && a.battleRounds === 0) {
     const t = w.territories[a.from];
-    if (t.owner === pid) { for (const u of UNITS) t.troops[u] += a.troops[u]; w.armies.splice(i, 1); return { ok: true, text: 'Befehl zurückgenommen, die Truppen bleiben.' }; }
+    if (t.owner === pid && (!a.sea || a.sea.left === a.sea.total)) {
+      for (const u of UNITS) t.troops[u] += a.troops[u];
+      if (a.sea) { const f = fleetOf(t); f.trans += a.sea.trans; f.war += a.sea.war; }
+      w.armies.splice(i, 1); return { ok: true, text: 'Befehl zurückgenommen, die Truppen bleiben.' };
+    }
   }
+  if (a.sea) { a.path = [a.from]; a.attack = false; a.sea.left = a.sea.total - a.sea.left || 1; a.sea.total = a.sea.left; return { ok: true, text: 'Die Schiffe kehren um.' }; }
   // already under way: turn back
   a.path = [a.from]; a.attack = false; a.battleRounds = 0;
   return { ok: true, text: 'Die Truppen kehren um.' };
@@ -361,6 +418,11 @@ export function resolveRound(w: World, map: GameMap, now: number) {
     const h = harvest(w, map, id), s = w.players[t.owner].stock;
     for (const k of RES) s[k] = Math.min(STORAGE_CAP, s[k] + h[k]);
   }
+  // fishing boats out at sea
+  for (const t of Object.values(w.territories)) {
+    if (!t.owner || !t.buildings.fischerei || !t.buildings.hafen || !fleetOf(t).fishing) continue;
+    const s = w.players[t.owner].stock; s.nahrung = Math.min(STORAGE_CAP, s.nahrung + t.buildings.fischerei * FISH_FOOD);
+  }
   // upkeep for armies on the move: 1 Nahrung per soldier
   for (const a of w.armies) { const s = w.players[a.owner].stock; s.nahrung = Math.max(0, s.nahrung - total(a.troops)); }
 
@@ -371,6 +433,7 @@ export function resolveRound(w: World, map: GameMap, now: number) {
       if (!t.owner) continue;
       const p = w.players[t.owner];
       if (j.kind === 'stage') { p.stage = Math.max(p.stage, j.level); log({ kind: 'bau', text: `${p.realm} erreicht Rathaus Stufe ${ROMAN[j.level - 1]} · ${STAGE_NAMES[j.level - 1]}.`, who: [p.id] }); }
+      else if (j.kind === 'ship' && j.ship) fleetOf(t)[j.ship]++;
       else if (j.building === 'stadtrechte') { t.city = 'stadt'; t.ruin = false; log({ kind: 'bau', text: `${map[id].name} erhält Stadtrechte (${p.realm}).`, who: [p.id], at: id }); }
       else if (j.building) t.buildings[j.building] = j.level;
     }
@@ -383,6 +446,15 @@ export function resolveRound(w: World, map: GameMap, now: number) {
   const fights: Army[] = [];
   for (const a of w.armies) {
     if (a.battleRounds > 0) { fights.push(a); continue; } // still fighting at its position
+    if (a.sea) {
+      if (--a.sea.left > 0) continue; // still at sea, cannot fight
+      const to = a.path[a.path.length - 1]; a.at = to; a.path = [];
+      landing(w, map, a, log);
+      if (!w.armies.includes(a)) continue;
+      const nt = w.territories[to];
+      if (nt.owner === a.owner) continue; // arrives below
+      a.path = [to]; a.attack = true; fights.push(a); continue;
+    }
     let steps = armySpeed(a.troops);
     while (steps-- > 0 && a.path.length) {
       const next = a.path[0];
@@ -430,6 +502,21 @@ export function resolveRound(w: World, map: GameMap, now: number) {
     }
   }
 
+  // ships sailing home, trade carts on the road
+  for (const v of w.voyages ?? []) {
+    if (--v.left > 0) continue;
+    const t = w.territories[v.port];
+    if (t.owner === v.owner && t.buildings.hafen) { const f = fleetOf(t); f.trans += v.trans; f.war += v.war; }
+  }
+  if (w.voyages) w.voyages = w.voyages.filter(v => v.left > 0);
+  for (const c of w.carts ?? []) {
+    if (--c.left > 0) continue;
+    const to = w.players[c.to]; if (!to || to.out) continue;
+    const n = Math.round(c.n * (1 + CART_BONUS)); to.stock[c.res] = Math.min(STORAGE_CAP, to.stock[c.res] + n);
+    log({ kind: 'allianz', text: `Handelskarren: ${w.players[c.from].realm} liefert ${fmt(n)} ${RES_LABEL[c.res]} an ${to.realm}.`, who: [c.from, c.to] });
+  }
+  if (w.carts) w.carts = w.carts.filter(c => c.left > 0);
+
   // 5. alliances lock, inactivity, missions
   if (!w.allianceLocked && round >= MODE[w.mode].allianceLockRound) lockAlliances(w, log);
   for (const p of players) {
@@ -446,13 +533,50 @@ export function resolveRound(w: World, map: GameMap, now: number) {
   if (w.log.length > 400) w.log.splice(0, w.log.length - 400);
 }
 
+/** Troops come ashore: ships turn home; defending warships sink one transporter each unless escorts stop them. */
+function landing(w: World, map: GameMap, a: Army, log: (e: Omit<LogEntry, 'round'>) => void) {
+  const sea = a.sea!; delete a.sea;
+  const t = w.territories[a.at];
+  if (t.owner && t.owner !== a.owner && t.fleet && t.fleet.war > 0) {
+    const clash = Math.min(sea.war, t.fleet.war);
+    sea.war -= clash; t.fleet.war -= clash;
+    const sunk = Math.min(sea.trans, t.fleet.war);
+    if (clash || sunk) {
+      const n = total(a.troops), lost = Math.min(n, sunk * SOLDIERS_PER_TRANSPORT), k = n ? 1 - lost / n : 0;
+      for (const u of UNITS) a.troops[u] = Math.floor(a.troops[u] * k);
+      sea.trans -= sunk;
+      log({ kind: 'kampf', text: `Seegefecht vor ${map[a.at].name}: ${clash} Kriegsschiffe auf jeder Seite versenkt${sunk ? `, ${sunk} Transporter mit ${fmt(lost)} Soldaten gesunken` : ''}.`, who: [a.owner, t.owner], at: a.at });
+    }
+  }
+  if (a.at === sea.port && t.owner === a.owner && t.buildings.hafen) { const f = fleetOf(t); f.trans += sea.trans; f.war += sea.war; }
+  else if (sea.trans + sea.war > 0) (w.voyages ??= []).push({ owner: a.owner, port: sea.port, trans: sea.trans, war: sea.war, left: sea.total });
+  if (total(a.troops) <= 0) w.armies.splice(w.armies.indexOf(a), 1);
+}
+
+function sendCart(w: World, p: Player, to: string, res: Res, amount: number): Result {
+  const n = Math.floor(amount);
+  const q = w.players[to];
+  if (!q || q.out || q.id === p.id) return fail('Diesen Empfänger gibt es nicht.');
+  if (!p.alliance || q.alliance !== p.alliance) return fail('Handelskarren gibt es nur innerhalb der eigenen Allianz.');
+  if (!RES.includes(res)) return fail('Unbekannte Ware.');
+  if (n <= 0) return fail('Ungültige Menge.');
+  const sent = p.cartRound === w.round ? p.cartSent ?? 0 : 0;
+  if (sent + n > CART_MAX_ROUND) return fail(`Höchstens ${fmt(CART_MAX_ROUND)} pro Runde, diese Runde noch ${fmt(CART_MAX_ROUND - sent)}.`);
+  if (p.stock[res] < n) return fail(`Du hast nur ${fmt(p.stock[res])} ${RES_LABEL[res]}.`);
+  p.stock[res] -= n; p.cartRound = w.round; p.cartSent = sent + n;
+  (w.carts ??= []).push({ id: 'c' + w.nextId++, from: p.id, to, res, n, left: CART_ROUNDS });
+  const carts = Math.ceil(n / CART_SIZE);
+  return { ok: true, text: `${carts} ${carts === 1 ? 'Karren' : 'Karren'} mit ${fmt(n)} ${RES_LABEL[res]} an ${q.realm}, Ankunft in ${CART_ROUNDS} Runden (+${CART_BONUS * 100} %).` };
+}
+
 function conquer(w: World, map: GameMap, a: Army, id: string, log: (e: Omit<LogEntry, 'round'>) => void) {
   const t = w.territories[id], prev = t.owner, p = w.players[a.owner];
   t.owner = a.owner; t.troops = { ...a.troops }; t.training = {}; t.jobs = [];
-  t.taken = !!prev;
+  t.taken = !!prev; t.fleet = undefined; // ships in the harbour are lost
   w.armies.splice(w.armies.indexOf(a), 1);
   if (t.city === 'hauptstadt') t.city = 'stadt';
-  log({ kind: 'eroberung', text: `${p.realm} erobert ${map[id].name}${prev ? ' von ' + w.players[prev].realm : ''}.`, who: [a.owner, ...(prev ? [prev] : [])], at: id });
+  const betrayal = !!prev && !!p.alliance && w.players[prev].alliance === p.alliance;
+  log({ kind: 'eroberung', text: `${p.realm} erobert ${map[id].name}${prev ? ' von ' + w.players[prev].realm : ''}${betrayal ? '. Verrat an der eigenen Allianz!' : '.'}`, who: [a.owner, ...(prev ? [prev] : [])], at: id });
   if (prev) {
     const loser = w.players[prev];
     const left = ownedBy(w, prev);
@@ -548,7 +672,7 @@ export function tick(w: World, map: GameMap, now: number): number {
 }
 
 // ---------- alliances ----------
-export function allianceAction(w: World, pid: string, action: { type: 'create'; name: string } | { type: 'invite'; target: string } | { type: 'accept'; alliance: string } | { type: 'leave' }): Result {
+export function allianceAction(w: World, pid: string, action: { type: 'create'; name: string } | { type: 'invite'; target: string } | { type: 'accept'; alliance: string } | { type: 'decline'; alliance: string } | { type: 'leave' }): Result {
   const p = w.players[pid];
   if (!p || p.out) return fail('Du spielst in dieser Welt nicht mehr mit.');
   if (w.allianceLocked) return fail('Die Allianzen sind fest. Kein Austritt, kein Wechsel, keine Einladungen.');
@@ -580,6 +704,12 @@ export function allianceAction(w: World, pid: string, action: { type: 'create'; 
     for (const o of Object.values(w.alliances)) o.invites = o.invites.filter(x => x !== pid);
     w.log.push({ round: w.round, kind: 'allianz', text: `${p.realm} tritt der Allianz ${a.name} bei.`, who: a.members });
     return { ok: true, text: `Willkommen in der Allianz ${a.name}.` };
+  }
+  if (action.type === 'decline') {
+    const a = w.alliances[action.alliance];
+    if (!a || !a.invites.includes(pid)) return fail('Keine Einladung gefunden.');
+    a.invites = a.invites.filter(x => x !== pid);
+    return { ok: true, text: `Einladung von ${a.name} abgelehnt.` };
   }
   if (action.type === 'leave') {
     const a = p.alliance ? w.alliances[p.alliance] : null;

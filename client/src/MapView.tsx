@@ -10,7 +10,7 @@ const W = 1000, H = 520;
 let geoCache: Promise<Geo> | null = null;
 const loadGeo = () => (geoCache ??= fetch('/map.geo.json').then(r => r.json()));
 
-export function MapView({ view, selected, onSelect, moveFrom, showNumbers }: { view: View; selected: string | null; onSelect: (id: string) => void; moveFrom: string | null; showNumbers: boolean }) {
+export function MapView({ view, selected, onSelect, moveFrom, sailFrom, showNumbers, focus }: { view: View; selected: string | null; onSelect: (id: string) => void; moveFrom: string | null; sailFrom?: string | null; showNumbers: boolean; focus?: { id: string; n: number } | null }) {
   const [geo, setGeo] = useState<Geo | null>(null);
   const [t, setT] = useState({ k: 1, x: 0, y: 0 });
   const drag = useRef<{ x: number; y: number; tx: number; ty: number; moved: boolean } | null>(null);
@@ -21,6 +21,12 @@ export function MapView({ view, selected, onSelect, moveFrom, showNumbers }: { v
   const path = useMemo(() => geoPath(projection), [projection]);
   const shapes = useMemo(() => geo?.features.map(f => ({ id: f.id, d: path(f.geometry) || '' })) ?? [], [geo, path]);
   const centers = useMemo(() => Object.fromEntries(Object.values(MAP).map(m => [m.id, projection(m.center) ?? [0, 0]])), [projection]);
+  // harbour site on the coast and a point a little out at sea for the ships
+  const ports = useMemo(() => Object.fromEntries(Object.values(MAP).filter(m => m.port).map(m => {
+    const [px, py] = projection(m.port!) ?? [0, 0], [cx, cy] = centers[m.id];
+    const dx = px - cx, dy = py - cy, l = Math.hypot(dx, dy) || 1;
+    return [m.id, { x: px, y: py, sx: px + (dx / l) * 6, sy: py + (dy / l) * 6, ang: Math.atan2(dy, dx) }];
+  })), [projection, centers]);
   const color = Object.fromEntries(view.players.map(p => [p.id, p.color]));
   const friends = new Set(view.me ? [view.me.id, ...(view.alliances.find(a => a.id === view.me!.alliance)?.members ?? [])] : []);
 
@@ -31,6 +37,13 @@ export function MapView({ view, selected, onSelect, moveFrom, showNumbers }: { v
     const [cx, cy] = centers[view.me.capital]; const k = 2.4;
     setT({ k, x: W / 2 - cx * k, y: H / 2 - cy * k });
   }, [view.me?.capital, centers]);
+
+  // jump to a territory chosen outside the map (realm table, capital button)
+  useEffect(() => {
+    if (!focus) return;
+    const [cx, cy] = centers[focus.id];
+    setT(o => { const k = Math.max(o.k, 3); return { k, x: W / 2 - cx * k, y: H / 2 - cy * k }; });
+  }, [focus, centers]);
 
   const zoom = (f: number, px = W / 2, py = H / 2) => setT(o => { const k = Math.min(12, Math.max(1, o.k * f)); const r = k / o.k; return { k, x: px - (px - o.x) * r, y: py - (py - o.y) * r }; });
   const toSvg = (cx: number, cy: number) => { const m = svg.current!.getScreenCTM(); if (!m) return [cx, cy]; const p = new DOMPoint(cx, cy).matrixTransform(m.inverse()); return [p.x, p.y]; };
@@ -46,7 +59,8 @@ export function MapView({ view, selected, onSelect, moveFrom, showNumbers }: { v
   const click = (id: string) => { if (drag.current?.moved) return; onSelect(id); };
 
   const s = 1 / t.k; // keep labels the same size on screen
-  const reachable = moveFrom ? new Set([...MAP[moveFrom].land, ...MAP[moveFrom].sea]) : null;
+  const reachable = moveFrom ? new Set(MAP[moveFrom].land) : sailFrom ? new Set(Object.values(MAP).filter(m => m.port && m.id !== sailFrom).map(m => m.id)) : null;
+  const boat = (fill: string, sail: string) => <g><path d="M7 0 Q3 -3.2 -6 -2.8 L-7 0 L-6 2.8 Q3 3.2 7 0 Z" fill={fill} stroke="#0f1720" strokeWidth="0.9" /><path d="M1.5 -4 L-2 -4 L-2 4 L1.5 4 Z" fill={sail} stroke="#0f1720" strokeWidth="0.6" /></g>;
 
   return (
     <div className="mapwrap">
@@ -62,9 +76,35 @@ export function MapView({ view, selected, onSelect, moveFrom, showNumbers }: { v
             return <path key={sh.id} d={sh.d} fill={fill} fillOpacity={own ? (tv.visible ? 0.85 : 0.55) : 1} stroke={sel ? '#f3d48a' : target ? '#ffffff' : '#10202e'} strokeWidth={(sel ? 2.2 : target ? 1.4 : 0.5) * s} onClick={() => click(sh.id)} className="land"><title>{MAP[sh.id].name}</title></path>;
           })}
           {view.armies.map(a => {
+            if (a.sea && ports[a.sea.port] && ports[a.target]) {
+              const A = ports[a.sea.port], B = ports[a.target], k = 1 - a.sea.left / Math.max(1, a.sea.total);
+              const mx = (A.sx + B.sx) / 2, my = (A.sy + B.sy) / 2 - Math.hypot(B.sx - A.sx, B.sy - A.sy) * 0.15;
+              const bx = (1 - k) ** 2 * A.sx + 2 * (1 - k) * k * mx + k * k * B.sx, by = (1 - k) ** 2 * A.sy + 2 * (1 - k) * k * my + k * k * B.sy;
+              return <g key={a.id} pointerEvents="none">
+                <path d={`M${A.sx} ${A.sy} Q${mx} ${my} ${B.sx} ${B.sy}`} fill="none" stroke={color[a.owner]} strokeWidth={1.6 * s} strokeDasharray={`${4 * s} ${3 * s}`} opacity={0.9} />
+                <g transform={`translate(${bx} ${by}) scale(${1.3 * s})`}>{boat('#6b4a2b', color[a.owner])}</g>
+                <text x={bx} y={by - 9 * s} fontSize={8 * s} textAnchor="middle" className="maplabel">{a.size ?? '?'}{a.attack ? ' ⚔' : ''} · {a.sea.left} R</text>
+              </g>;
+            }
             const [x1, y1] = centers[a.at], [x2, y2] = centers[a.target];
             return <g key={a.id} pointerEvents="none"><line x1={x1} y1={y1} x2={x2} y2={y2} stroke={color[a.owner]} strokeWidth={2.2 * s} strokeDasharray={`${5 * s} ${3 * s}`} markerEnd="url(#arrow)" />
               <text x={(x1 + x2) / 2} y={(y1 + y2) / 2 - 4 * s} fontSize={9 * s} textAnchor="middle" className="maplabel">{a.size ?? '?'}{a.attack ? ' ⚔' : ''}</text></g>;
+          })}
+          {Object.entries(ports).map(([id, P]) => {
+            const tv = view.territories[id]; const lvl = tv?.buildings.hafen; if (!lvl) return null;
+            const own = color[tv.owner ?? ''] ?? '#9fb0c0', f = tv.fleet, fish = tv.buildings.fischerei || 0;
+            const ships = f ? [...Array(Math.min(f.trans, 5)).fill('t'), ...Array(Math.min(f.war, 5)).fill('w')] : [];
+            return <g key={'h' + id} pointerEvents="none">
+              <circle cx={P.x} cy={P.y} r={6 * s} fill="#0f1720" stroke={own} strokeWidth={1.2 * s} /><text x={P.x} y={P.y + 3.2 * s} fontSize={8 * s} textAnchor="middle">⚓</text>
+              {t.k >= 1.8 && ships.map((k, i) => {
+                const a = P.ang + (i - (ships.length - 1) / 2) * 0.38, r = 15;
+                return <g key={i} transform={`translate(${P.x + Math.cos(a) * r * s} ${P.y + Math.sin(a) * r * s}) scale(${1.5 * s}) rotate(${(a * 180) / Math.PI + 90})`}>{k === 'w' ? boat('#5a3f26', own) : boat('#6b4a2b', '#d9c9a3')}</g>;
+              })}
+              {f?.fishing && fish > 0 && Array.from({ length: fish }, (_, i) => {
+                const a = P.ang + (i - (fish - 1) / 2) * 0.6, r = 28 + (i % 2) * 7;
+                return <g key={'f' + i} transform={`translate(${P.x + Math.cos(a) * r * s} ${P.y + Math.sin(a) * r * s}) scale(${1.2 * s})`}><g className="fishboat" style={{ animationDelay: `${i * 0.7}s` }}><path d="M5 0 Q2 -2.4 -4 -2 L-5 0 L-4 2 Q2 2.4 5 0 Z" fill="#8a6a44" stroke="#0f1720" strokeWidth="0.8" /><path d="M1 -3.6 L-2.5 0 L1 3.6 Z" fill="#f3e3bf" stroke="#0f1720" strokeWidth="0.5" /></g></g>;
+              })}
+            </g>;
           })}
           {Object.values(MAP).map(m => {
             const tv = view.territories[m.id]; const [x, y] = centers[m.id];

@@ -149,3 +149,37 @@ h3 { font-size: 13px; text-transform: uppercase; letter-spacing: 0.06em; color: 
 .cpu-add { margin: 8px 0 12px; }
 .btn-ghost.danger { color: #9b2c2c; border-color: rgba(155, 44, 44, .5); }
 a.btn-brown { display: inline-flex; align-items: center; text-decoration: none; padding: 6px 12px; }
+
+/* harbours, ships and the map side cards */
+.harbour { margin-top: 14px; padding: 12px; border-radius: 10px; background: rgba(27, 39, 51, .7); border: 1px solid #2a3644; }
+.harbour h3 { margin: 6px 0; }
+.berths { display: flex; gap: 3px; margin: 6px 0; }
+.berths span { flex: 1; height: 10px; border-radius: 3px; background: #2a3644; }
+.berths .b-docked { background: #7fc4e8; } .berths .b-queued { background: #d4a84b; } .berths .b-none { opacity: .3; }
+.fleetgrid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin: 8px 0; }
+.fleetgrid div { background: #1b2733; border-radius: 8px; padding: 6px 8px; }
+.fleetgrid small { display: block; color: #9fb0c0; font-size: 11px; }
+.fishing { margin: 10px 0; }
+.warn { color: #e8a33d; font-size: 12px; }
+.btn-gold.wide { width: 100%; margin-top: 8px; }
+.coastlist { display: flex; flex-direction: column; gap: 4px; max-height: 220px; overflow: auto; margin: 6px 0 10px; }
+.coastlist button { display: flex; justify-content: space-between; gap: 8px; text-align: left; background: #1b2733; color: #e8e2d4; border: 1px solid #2a3644; border-radius: 8px; padding: 6px 8px; cursor: pointer; font: inherit; font-size: 12px; }
+.coastlist button.on { border-color: #d4a84b; background: #2b3e50; }
+.fishboat { animation: bob 3.2s ease-in-out infinite; transform-box: fill-box; transform-origin: center; }
+@keyframes bob { 0%, 100% { transform: translate(0, 0) rotate(-6deg); } 50% { transform: translate(1.5px, -1px) rotate(6deg); } }
+@media (prefers-reduced-motion: reduce) { .fishboat { animation: none; } }
+.mapbox { position: relative; }
+.mapside { position: absolute; left: 10px; bottom: 10px; width: 290px; max-width: calc(100% - 20px); display: flex; flex-direction: column; gap: 8px; pointer-events: none; }
+.mapcard { pointer-events: auto; background: rgba(15, 23, 32, .92); border: 1px solid #2f3d4c; border-radius: 10px; padding: 6px 8px; }
+.mapcard-head { width: 100%; display: flex; justify-content: space-between; align-items: center; min-height: 28px; border: 0; background: transparent; color: #e8e2d4; font: 700 12px Inter, system-ui, sans-serif; cursor: pointer; padding: 0 2px; }
+.minirank { display: flex; flex-direction: column; gap: 2px; margin-top: 4px; max-height: 210px; overflow: auto; }
+.minirank-row { display: grid; grid-template-columns: 16px 10px minmax(0, 1fr) 54px 36px; gap: 6px; align-items: center; font-size: 12px; color: #c9cfd6; padding: 2px; border-radius: 4px; }
+.minirank-row.me { background: rgba(212, 168, 75, .15); color: #f3e3bf; }
+.minirank-row.out { opacity: .5; text-decoration: line-through; }
+.minirank-row .nm { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.minirank-row .bar { height: 6px; background: #2a3644; border-radius: 3px; overflow: hidden; }
+.minirank-row .bar i { display: block; height: 100%; }
+.minirank-row b { text-align: right; font-weight: 600; }
+.chat.compact .msgs { max-height: 130px; min-height: 60px; }
+.chat.compact { font-size: 12px; }
+.chat select { background: #1b2733; color: #e8e2d4; border: 1px solid #44566a; border-radius: 6px; padding: 2px 6px; }

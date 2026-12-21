@@ -134,8 +134,11 @@ const out = T.map((t, i) => {
   const coastal = isCoastal(t);
   const terrain = MOUNTAIN.has(t.en) ? 'gebirge' : FOREST.has(t.en) ? 'wald' : 'ebene';
   const continent = continentOf(t.en, t.center);
+  // harbour site: the coastline point closest to the centre (overseas parts excluded)
+  const near = t.coast.filter(v => km(v, t.center) < 3000).sort((a, b) => km(a, t.center) - km(b, t.center))[0];
+  const port = coastal && near ? near.map(v => Math.round(v * 100) / 100) : null;
   return {
-    id: t.id, name: t.name, en: t.en, continent, center: t.center, terrain, coastal,
+    id: t.id, name: t.name, en: t.en, continent, center: t.center, terrain, coastal, port,
     size: Math.max(1, Math.min(5, Math.round(Math.log10(t.area + 1) * 2))),
     weights: weights(t.en, terrain, coastal, DESERT.has(t.en), t.center[1]),
     land: [...land[i]].map(j => T[j].id).sort(),

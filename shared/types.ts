@@ -1,12 +1,13 @@
-import type { Building, CityKind, MissionType, Mode, Stock, Troops, Unit } from './rules';
+import type { Building, CityKind, MissionType, Mode, Res, Ship, Stock, Troops, Unit } from './rules';
 
 export interface MapTerritory {
   id: string; name: string; en: string; continent: string; center: [number, number];
   terrain: 'ebene' | 'wald' | 'gebirge'; coastal: boolean; size: number;
-  weights: Record<string, number>; land: string[]; sea: string[];
+  weights: Record<string, number>; land: string[]; sea: string[]; port: [number, number] | null;
 }
 
-export interface Job { kind: 'stage' | 'building'; building?: Building; level: number; left: number }
+export interface Job { kind: 'stage' | 'building' | 'ship'; building?: Building; ship?: Ship; level: number; left: number }
+export interface Fleet { trans: number; war: number; fishing: boolean }
 export interface Territory {
   owner: string | null;        // player id, null = neutral
   city: CityKind;              // every territory has a settlement
@@ -16,6 +17,7 @@ export interface Territory {
   jobs: Job[];                 // construction in progress
   training: Partial<Troops>;   // recruits arriving next round
   taken: boolean;              // conquered from another player (can be razed)
+  fleet?: Fleet;               // ships docked in the harbour
 }
 
 export interface Army {
@@ -26,6 +28,7 @@ export interface Army {
   battleRounds: number;        // combat rounds fought at the current position
   size0: number;               // soldiers when the battle started (for the retreat limit)
   created: number;             // round the order was given (can be cancelled in that round)
+  sea?: { port: string; trans: number; war: number; left: number; total: number }; // on board transport ships
 }
 
 export interface Player {
@@ -36,6 +39,7 @@ export interface Player {
   ready: boolean; lastSeen: number; out: boolean; outReason?: string;
   razed: number;               // cities destroyed (mission Städtezerstörer)
   auto: boolean;               // computer took over (fast worlds)
+  cartRound?: number; cartSent?: number; // trade carts sent this round
   cpu?: boolean;               // computer opponent from the start
 }
 
@@ -48,7 +52,13 @@ export type Order =
   | { type: 'build'; at: string; building: Building }
   | { type: 'stage' }
   | { type: 'move'; from: string; to: string; troops: Troops }
-  | { type: 'raze'; at: string };
+  | { type: 'raze'; at: string }
+  | { type: 'ship'; at: string; ship: Ship }
+  | { type: 'fishing'; at: string; on: boolean }
+  | { type: 'sail'; from: string; to: string; troops: Troops; escort: number }
+  | { type: 'cart'; to: string; res: Res; n: number };
+export interface Voyage { owner: string; port: string; trans: number; war: number; left: number }
+export interface Cart { id: string; from: string; to: string; res: Res; n: number; left: number }
 
 export interface World {
   id: number; name: string; mode: Mode; seed: number;
@@ -64,4 +74,6 @@ export interface World {
   log: LogEntry[];
   winner: { players: string[]; mission: MissionType; round: number } | null;
   nextId: number;
+  voyages?: Voyage[];          // empty ships on the way home
+  carts?: Cart[];              // trade carts on the road
 }

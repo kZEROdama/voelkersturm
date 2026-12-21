@@ -59,14 +59,38 @@ export const CITY_PROD: Record<CityKind, number> = { dorf: 1, stadt: 1.5, haupts
 export const TRAIN_PER_ROUND: Record<CityKind, number> = { dorf: 20, stadt: 60, hauptstadt: 120 };
 export const BARRACKS_TRAIN_BONUS = 0.5; // +50 % per Kaserne level above 1
 
-export type Building = 'kaserne' | 'mauer' | 'festung' | 'hafen' | 'stadtrechte';
+export type Building = 'kaserne' | 'mauer' | 'festung' | 'hafen' | 'fischerei' | 'stadtrechte';
 export const BUILDINGS: Record<Building, { label: string; text: string; max: number; minStage: number; cost: (lvl: number) => Partial<Stock>; rounds: (lvl: number) => number; needs?: CityKind[] }> = {
   stadtrechte: { label: 'Stadtrechte', text: 'Macht aus dem Dorf eine Stadt: 200 Plätze, mehr Ernte, schnellere Ausbildung.', max: 1, minStage: 1, cost: () => ({ holz: 1500, stein: 1200, gold: 500 }), rounds: () => 3, needs: ['dorf'] },
   kaserne: { label: 'Kaserne', text: 'Jede Stufe bildet 50 % mehr Soldaten pro Runde aus.', max: 3, minStage: 1, cost: l => ({ holz: 400 * l, stein: 300 * l, eisen: 200 * l }), rounds: l => l, needs: ['stadt', 'hauptstadt'] },
   mauer: { label: 'Stadtmauer', text: '+20 % Verteidigung. Ab 5 Belagerungsgeräten wirkungslos.', max: 1, minStage: 2, cost: () => ({ stein: 2000, holz: 500 }), rounds: () => 3 },
   festung: { label: 'Festung', text: '+40 % Verteidigung und 200 Plätze mehr.', max: 1, minStage: 6, cost: () => ({ stein: 4000, eisen: 1500, gold: 1000 }), rounds: () => 5, needs: ['stadt', 'hauptstadt'] },
-  hafen: { label: 'Hafen', text: 'Erlaubt Truppen, übers Meer in benachbarte Küstengebiete zu fahren.', max: 1, minStage: 2, cost: () => ({ holz: 1200, stein: 600 }), rounds: () => 2 }
+  hafen: { label: 'Hafen', text: 'Liegeplätze für Schiffe: 5 pro Stufe, höchstens Stufe 5. Nur an der Küste.', max: 5, minStage: 2, cost: l => (l === 1 ? { holz: 1200, stein: 800 } : { holz: (l - 1) * 600 + 600, stein: (l - 1) * 400 + 400 }), rounds: l => (l === 1 ? 2 : l) },
+  fischerei: { label: 'Fischerei', text: 'Jede Stufe bringt ein Fischerboot. Boote draußen fangen je 40 Nahrung pro Runde und belegen keine Liegeplätze.', max: 5, minStage: 2, cost: l => FISH_COST[l - 1], rounds: l => l }
 };
+
+const FISH_COST: Partial<Stock>[] = [{ holz: 200 }, { holz: 400, stein: 100 }, { holz: 700, stein: 250 }, { holz: 1100, stein: 450, eisen: 100 }, { holz: 1600, stein: 700, eisen: 250 }];
+
+// ---------- harbours and ships (from the mockup) ----------
+export type Ship = 'trans' | 'war';
+export const SHIPS: Record<Ship, { label: string; text: string; cost: Partial<Stock>; minStage: number; rounds: number }> = {
+  trans: { label: 'Transportschiff', text: 'Bringt 100 Soldaten übers Meer.', cost: { holz: 400, eisen: 100 }, minStage: 3, rounds: 1 },
+  war: { label: 'Kriegsschiff', text: 'Schützt den eigenen Hafen vor Landungen und begleitet Transporter.', cost: { holz: 600, eisen: 300 }, minStage: 4, rounds: 1 }
+};
+export const BERTHS_PER_LEVEL = 5;
+export const SOLDIERS_PER_TRANSPORT = 100;
+export const FISH_FOOD = 40;
+/** Sea route = great-circle distance × 1,3. Kilometres per round by Rathaus stage. */
+export const SEA_FACTOR = 1.3;
+export const MAX_SEA_ROUNDS = 8;
+export function shipKm(stage: number) { return stage <= 4 ? 1200 : stage <= 6 ? 1400 : stage <= 8 ? 2000 : stage <= 10 ? 4000 : 6000; }
+export function shipClass(stage: number) { return stage <= 4 ? 'Galeere' : stage <= 6 ? 'Kogge' : stage <= 8 ? 'Galeone' : stage <= 10 ? 'Dampfschiff' : 'Zerstörer'; }
+
+// ---------- trade carts inside an alliance ----------
+export const CART_SIZE = 500;
+export const CART_MAX_ROUND = 2000;
+export const CART_BONUS = 0.15;
+export const CART_ROUNDS = 2;
 
 /** Harvest per territory and round: 400 units split by the territory's weights; full harvest on a drawn number, otherwise 30 %. */
 export const HARVEST_BASE = 400;

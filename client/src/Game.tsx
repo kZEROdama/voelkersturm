@@ -5,7 +5,8 @@ import type { FriendsData, Me, View } from './api';
 import { MapView } from './MapView';
 import { TerritoryPanel } from './TerritoryPanel';
 import { Realm } from './Realm';
-import { AllianceChat } from './AllianceChat';
+import { AllianceChat, Chat } from './AllianceChat';
+import { SailDialog } from './Harbour';
 import { MAP } from '../../shared/map';
 import { MISSIONS, MODE, RES, RES_ICON, RES_LABEL, ROMAN, STAGE_NAMES } from '../../shared/rules';
 import type { MissionType } from '../../shared/rules';
@@ -21,6 +22,12 @@ export function Game({ id, me, onBack }: { id: number; me: Me; onBack: () => voi
   const [tab, setTab] = useState<Tab>('karte');
   const [sel, setSel] = useState<string | null>(null);
   const [moveFrom, setMoveFrom] = useState<string | null>(null);
+  const [sailFrom, setSailFrom] = useState<string | null>(null);
+  const [sailTo, setSailTo] = useState<string | null>(null);
+  const [rankOpen, setRankOpen] = useState(true);
+  const [focus, setFocus] = useState<{ id: string; n: number } | null>(null);
+  const show = (tid: string) => { setSel(tid); setTab('karte'); setFocus(f => ({ id: tid, n: (f?.n ?? 0) + 1 })); };
+  const [chatOpen, setChatOpen] = useState(false);
   const [numbers, setNumbers] = useState(true);
   const [now, setNow] = useState(Date.now());
   const skew = useRef(0);
@@ -48,7 +55,8 @@ export function Game({ id, me, onBack }: { id: number; me: Me; onBack: () => voi
 
   const w = view.world, my = view.me;
   const left = w.roundEndsAt - (now + skew.current);
-  const select = (tid: string) => { setSel(tid); if (moveFrom && tid === moveFrom) setMoveFrom(null); setTab('karte'); };
+  const select = (tid: string) => { if (sailFrom) { if (MAP[tid].port && tid !== sailFrom) setSailTo(tid); return; } setSel(tid); if (moveFrom && tid === moveFrom) setMoveFrom(null); setTab('karte'); };
+  const stopSail = () => { setSailFrom(null); setSailTo(null); };
   const ranking = [...view.players].sort((a, b) => b.territories - a.territories);
 
   return (
@@ -80,15 +88,33 @@ export function Game({ id, me, onBack }: { id: number; me: Me; onBack: () => voi
           <div>
             <div className="maptools">
               <label className="check dark"><input type="checkbox" checked={numbers} onChange={e => setNumbers(e.target.checked)} /> Losnummern</label>
+              {sailFrom && <span className="hint">Seetransport: Klicke eine Küste als Ziel an. <button className="link" onClick={stopSail}>Abbrechen</button></span>}
               {moveFrom && <span className="hint">Ziel wählen: Klicke ein Nachbargebiet von {MAP[moveFrom].name}. <button className="link" onClick={() => setMoveFrom(null)}>Abbrechen</button></span>}
-              {!moveFrom && <span className="fine">Ziehen zum Verschieben, Mausrad zum Zoomen. Ab Zoom 2× erscheinen Zahlen und Truppen.</span>}
+              {!moveFrom && !sailFrom && <span className="fine">Ziehen zum Verschieben, Mausrad zum Zoomen. Ab Zoom 2× erscheinen Zahlen und Truppen.</span>}
             </div>
-            <MapView view={view} selected={sel} onSelect={select} moveFrom={moveFrom} showNumbers={numbers} />
+            <div className="mapbox">
+              <MapView view={view} selected={sailTo ?? sel} onSelect={select} moveFrom={moveFrom} sailFrom={sailFrom} showNumbers={numbers} focus={focus} />
+              <div className="mapside">
+                <div className="mapcard">
+                  <button className="mapcard-head" onClick={() => setRankOpen(o => !o)} aria-expanded={rankOpen}><span>Rangliste · Anteil der Welt</span><span>{rankOpen ? '▾' : '▴'}</span></button>
+                  {rankOpen && <div className="minirank">{ranking.map((p, i) => (
+                    <div key={p.id} className={'minirank-row' + (p.id === my?.id ? ' me' : '') + (p.out ? ' out' : '')}>
+                      <span>{i + 1}</span><span className="dot" style={{ background: p.color }} /><span className="nm">{p.realm}{p.cpu || p.auto ? ' 🤖' : ''}</span>
+                      <span className="bar"><i style={{ width: Math.round((p.territories / w.totalTerritories) * 100) + '%', background: p.color }} /></span><b>{Math.round((p.territories / w.totalTerritories) * 100)} %</b>
+                    </div>))}</div>}
+                </div>
+                {my && <div className="mapcard">
+                  <button className="mapcard-head" onClick={() => setChatOpen(o => !o)} aria-expanded={chatOpen}><span>💬 Chat</span><span>{chatOpen ? '▾' : '▴'}</span></button>
+                  {chatOpen && <Chat view={view} worldId={id} compact />}
+                </div>}
+              </div>
+            </div>
           </div>
-          <aside>{sel ? <TerritoryPanel key={sel + (moveFrom ?? '')} view={view} id={sel} send={send} moveFrom={moveFrom} setMoveFrom={f => { setMoveFrom(f); }} /> : <div className="panel"><p className="fine">Klicke ein Gebiet auf der Karte an.</p>{my?.capital && <button className="btn-gold" onClick={() => setSel(my.capital)}>Zu meiner Hauptstadt</button>}</div>}</aside>
+          <aside>{sailFrom ? <SailDialog key={sailFrom} view={view} from={sailFrom} send={send} close={stopSail} target={sailTo} onTarget={setSailTo} />
+            : sel ? <TerritoryPanel key={sel + (moveFrom ?? '')} view={view} id={sel} send={send} moveFrom={moveFrom} setMoveFrom={f => { setMoveFrom(f); }} onSail={f => { setMoveFrom(null); setSailFrom(f); setSailTo(null); }} /> : <div className="panel"><p className="fine">Klicke ein Gebiet auf der Karte an.</p>{my?.capital && <button className="btn-gold" onClick={() => show(my.capital!)}>Zu meiner Hauptstadt</button>}</div>}</aside>
         </div>
       )}
-      {tab === 'reich' && <Realm view={view} send={send} post={post} onShow={tid => { setSel(tid); setTab('karte'); }} />}
+      {tab === 'reich' && <Realm view={view} send={send} post={post} onShow={show} />}
       {tab === 'allianz' && <AllianceChat view={view} worldId={id} post={post} />}
       {tab === 'chronik' && (
         <div className="panel wide">

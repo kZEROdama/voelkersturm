@@ -33,9 +33,10 @@ export function Realm({ view, send, post, onShow }: { view: View; send: (o: Orde
       <section className="panel">
         <h2 className="serif">Heer unterwegs · {me.generals - me.generalsFree} von {me.generals} Heerführern</h2>
         {!myArmies.length && <p className="fine">Keine Truppen unterwegs.</p>}
+        {view.voyages.map((v, i) => <div key={i} className="fine">⛵ {v.trans} Transporter{v.war ? `, ${v.war} Kriegsschiffe` : ''} segeln leer zurück nach {MAP[v.port].name}, noch {v.left} {v.left === 1 ? 'Runde' : 'Runden'}</div>)}
         {myArmies.map(a => (
           <div key={a.id} className="armyrow">
-            <span>{a.attack ? '⚔' : '➜'} {fmt(a.size ?? 0)} Soldaten · {MAP[a.from].name} → {MAP[a.target].name}{a.battleRounds ? ` · Kampfrunde ${a.battleRounds} von 3` : ` · jetzt in ${MAP[a.at].name}`}</span>
+            <span>{a.sea ? '⛵' : a.attack ? '⚔' : '➜'} {fmt(a.size ?? 0)} Soldaten · {MAP[a.from].name} → {MAP[a.target].name}{a.sea ? ` · auf See, noch ${a.sea.left} ${a.sea.left === 1 ? 'Runde' : 'Runden'}${a.attack ? ' bis zur Landung' : ''}` : a.battleRounds ? ` · Kampfrunde ${a.battleRounds} von 3` : ` · jetzt in ${MAP[a.at].name}`}</span>
             <button className="btn-ghost-dark" onClick={() => post('cancel', { army: a.id })}>{a.at === a.from && !a.battleRounds ? 'Zurücknehmen' : 'Umkehren'}</button>
           </div>
         ))}
@@ -46,8 +47,8 @@ export function Realm({ view, send, post, onShow }: { view: View; send: (o: Orde
           <tbody>{mine.map(([id, t]) => (
             <tr key={id}><td>{MAP[id].name}</td><td>{CITY_LABEL[t.city]}{t.ruin ? ' (Ruine)' : ''}</td>
               <td>{t.troops ? UNITS.filter(u => t.troops![u]).map(u => `${UNIT_ICON[u]} ${t.troops![u]}`).join('  ') || '–' : '?'}</td>
-              <td>{Object.keys(t.buildings).map(b => BUILDINGS[b as keyof typeof BUILDINGS].label).join(', ') || '–'}</td>
-              <td>{t.jobs.map(j => (j.kind === 'stage' ? 'Rathaus' : BUILDINGS[j.building!].label) + ` (${j.left})`).join(', ') || '–'}</td>
+              <td>{Object.keys(t.buildings).map(b => BUILDINGS[b as keyof typeof BUILDINGS].label + (BUILDINGS[b as keyof typeof BUILDINGS].max > 1 ? ' ' + t.buildings[b as keyof typeof BUILDINGS] : '')).join(', ') || '–'}{t.fleet && t.fleet.trans + t.fleet.war > 0 ? ` · ⛵ ${t.fleet.trans}/${t.fleet.war}` : ''}</td>
+              <td>{t.jobs.map(j => (j.kind === 'stage' ? 'Rathaus' : j.kind === 'ship' ? (j.ship === 'war' ? 'Kriegsschiff' : 'Transporter') : BUILDINGS[j.building!].label) + ` (${j.left})`).join(', ') || '–'}</td>
               <td>{t.number}</td><td><button className="link" onClick={() => onShow(id)}>Auf Karte</button></td></tr>
           ))}</tbody></table>
       </section>
