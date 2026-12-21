@@ -1,4 +1,4 @@
-import { MARKET_AVG_ROUNDS, MARKET_BAND, MARKET_DURATIONS, MARKET_PX, MARKET_SLOTS, RES, RES_LABEL, STORAGE_CAP, dealScore } from './rules';
+import { PC_BUY, PC_LIMIT, PC_SELL, MARKET_AVG_ROUNDS, MARKET_BAND, MARKET_DURATIONS, MARKET_PX, MARKET_SLOTS, RES, RES_LABEL, STORAGE_CAP, dealScore } from './rules';
 import type { Res } from './rules';
 import type { LogEntry, Offer, World } from './types';
 
@@ -49,7 +49,16 @@ export function canSee(w: World, pid: string, o: Offer) {
 export type MarketAction =
   | { type: 'offer'; give: Res; gn: number; want: Res; wn: number; vis: string; rounds: number }
   | { type: 'accept'; id: string }
-  | { type: 'cancel'; id: string };
+  | { type: 'cancel'; id: string }
+  | { type: 'pc'; dir: 'buy' | 'sell'; res: Res; n: number };
+
+/** Gold for n units with the computer, and how much of the round's limit is left. */
+export function pcQuote(w: World, pid: string, dir: 'buy' | 'sell', res: Res, n: number) {
+  const p = w.players[pid], course = marketPrices(w)[res].course;
+  const gold = Math.round(n * course * (dir === 'sell' ? PC_SELL : PC_BUY));
+  const used = p?.pcRound === w.round ? p.pcUsed ?? 0 : 0;
+  return { gold, value: Math.round(n * course), left: PC_LIMIT - used };
+}
 
 export function marketAction(w: World, pid: string, a: MarketAction): Result {
   const p = w.players[pid];
@@ -72,6 +81,22 @@ export function marketAction(w: World, pid: string, a: MarketAction): Result {
     p.stock[a.give] -= gn; // escrow
     offers.push({ id: 'o' + w.nextId++, owner: pid, give: a.give, gn, want: a.want, wn, vis, left: rounds, round: w.round });
     return { ok: true, text: `Angebot steht: ${fmt(gn)} ${RES_LABEL[a.give]} gegen ${fmt(wn)} ${RES_LABEL[a.want]}. Die Ware liegt bis zum Abschluss in Treuhand.` };
+  }
+  if (a.type === 'pc') {
+    const n = Math.floor(Number(a.n));
+    if (!RES.includes(a.res) || a.res === 'gold') return fail('Mit dem Computer handelst du Waren gegen Gold.');
+    if (!(n >= 1)) return fail('Gib eine Menge an.');
+    const q = pcQuote(w, pid, a.dir, a.res, n);
+    if (q.value > q.left) return fail(`Mit dem Computer kannst du diese Runde nur noch Waren im Wert von ${fmt(Math.max(0, q.left))} Gold handeln.`);
+    if (a.dir === 'sell') {
+      if (p.stock[a.res] < n) return fail(`Du hast nur ${fmt(p.stock[a.res])} ${RES_LABEL[a.res]}.`);
+      p.stock[a.res] -= n; p.stock.gold = Math.min(STORAGE_CAP, p.stock.gold + q.gold);
+    } else {
+      if (p.stock.gold < q.gold) return fail(`Dafür brauchst du ${fmt(q.gold)} Gold, du hast ${fmt(p.stock.gold)}.`);
+      p.stock.gold -= q.gold; p.stock[a.res] = Math.min(STORAGE_CAP, p.stock[a.res] + n);
+    }
+    p.pcUsed = (p.pcRound === w.round ? p.pcUsed ?? 0 : 0) + q.value; p.pcRound = w.round;
+    return { ok: true, text: a.dir === 'sell' ? `Du verkaufst ${fmt(n)} ${RES_LABEL[a.res]} an den Computer für ${fmt(q.gold)} Gold.` : `Du kaufst ${fmt(n)} ${RES_LABEL[a.res]} vom Computer für ${fmt(q.gold)} Gold.` };
   }
   const o = offers.find(x => x.id === a.id);
   if (!o) return fail('Dieses Angebot gibt es nicht mehr.');

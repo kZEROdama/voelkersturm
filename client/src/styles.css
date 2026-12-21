@@ -258,3 +258,4 @@ a.btn-brown { display: inline-flex; align-items: center; text-decoration: none; 
 .cc-jobs { color: #e2c25a; }
 .res.inc { display: inline-flex; flex-direction: column; align-items: flex-start; line-height: 1.15; }
 .res.inc small { font-size: 10px; color: #9fd18a; font-weight: 600; }
+.marketside { display: flex; flex-direction: column; gap: 14px; }

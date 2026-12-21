@@ -65,3 +65,19 @@ describe('marketplace', () => {
     expect(viewFor(w, MAP, 'p2').market.offers).toHaveLength(0);
   });
 });
+
+describe('trading with the computer', () => {
+  it('is always possible but worse than the course, with a limit per round', () => {
+    const w = setup();
+    const r = marketAction(w, 'p1', { type: 'pc', dir: 'sell', res: 'holz', n: 1000 });
+    expect(r.ok).toBe(true);
+    expect(w.players.p1.stock.holz).toBe(4000);
+    expect(w.players.p1.stock.gold).toBe(5000 + Math.round(1000 * 1.1 * 0.7));
+    expect(marketAction(w, 'p1', { type: 'pc', dir: 'buy', res: 'eisen', n: 500 }).ok).toBe(true);
+    expect(w.players.p1.stock.eisen).toBe(5500);
+    expect(marketAction(w, 'p1', { type: 'pc', dir: 'buy', res: 'eisen', n: 1000 }).ok).toBe(false); // limit 3000 gold value per round
+    expect(marketAction(w, 'p1', { type: 'pc', dir: 'sell', res: 'gold', n: 10 }).ok).toBe(false);
+    run(w);
+    expect(marketAction(w, 'p1', { type: 'pc', dir: 'buy', res: 'eisen', n: 1000 }).ok).toBe(true); // new round, new limit
+  });
+});

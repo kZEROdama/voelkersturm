@@ -42,6 +42,7 @@ export interface Player {
   auto: boolean;               // computer took over (fast worlds)
   cartRound?: number; cartSent?: number; // trade carts sent this round
   cpu?: boolean;               // computer opponent from the start
+  pcRound?: number; pcUsed?: number; // gold value traded with the computer this round
 }
 
 export interface Alliance { id: string; name: string; members: string[]; invites: string[] }

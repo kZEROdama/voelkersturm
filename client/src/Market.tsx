@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import type { View } from './api';
-import { MARKET_BAND, MARKET_DURATIONS, MARKET_SLOTS, RES, RES_ICON, RES_LABEL, dealScore } from '../../shared/rules';
+import { PC_BUY, PC_LIMIT, PC_SELL, MARKET_BAND, MARKET_DURATIONS, MARKET_SLOTS, RES, RES_ICON, RES_LABEL, dealScore } from '../../shared/rules';
 import type { Res } from '../../shared/rules';
 import { fmt } from './util';
 
@@ -99,6 +99,7 @@ export function Market({ view, post }: { view: View; post: (url: string, body?: 
         </>}
       </section>
 
+      {running && me && <div className="marketside">
       {running && me && (
         <section className="panel">
           <h2 className="serif">Angebot erstellen</h2>
@@ -135,6 +136,41 @@ export function Market({ view, post }: { view: View; post: (url: string, body?: 
           <p className="fine">{fmt(gn)} {RES_LABEL[give]} gehen sofort in Treuhand. Läuft das Angebot ab oder ziehst du es zurück, bekommst du alles zurück.</p>
         </section>
       )}
+      <PcTrade view={view} post={post} />
+      </div>}
     </div>
+  );
+}
+
+/** Trading with the computer: always there, but 30 % worse when selling and 40 % dearer when buying. */
+function PcTrade({ view, post }: { view: View; post: (url: string, body?: unknown) => Promise<boolean> }) {
+  const me = view.me!, { prices, pcLeft } = view.market;
+  const [dir, setDir] = useState<'sell' | 'buy'>('sell');
+  const [res, setRes] = useState<Res>('holz');
+  const [n, setN] = useState(500);
+  const course = prices[res].course;
+  const gold = Math.round(n * course * (dir === 'sell' ? PC_SELL : PC_BUY));
+  const value = Math.round(n * course);
+  const problem = n < 1 ? 'Gib eine Menge an.' : value > pcLeft ? `Diese Runde noch Waren im Wert von ${fmt(Math.max(0, pcLeft))} Gold.` : dir === 'sell' && n > me.stock[res] ? `Du hast nur ${fmt(me.stock[res])} ${RES_LABEL[res]}.` : dir === 'buy' && gold > me.stock.gold ? `Dafür fehlen dir ${fmt(gold - me.stock.gold)} Gold.` : '';
+  return (
+    <section className="panel pctrade">
+      <h2 className="serif">Mit dem Computer handeln</h2>
+      <p className="fine">Sofort möglich, auch wenn kein Spieler passt. Dafür schlechter: Der Computer zahlt nur {Math.round(PC_SELL * 100)} % des Kurses und verlangt {Math.round(PC_BUY * 100)} %. Mit Spielern handelst du kostenlos zum Kurs.</p>
+      <div className="pills">
+        <button className={dir === 'sell' ? 'on' : ''} onClick={() => setDir('sell')}>An Computer verkaufen</button>
+        <button className={dir === 'buy' ? 'on' : ''} onClick={() => setDir('buy')}>Beim Computer kaufen</button>
+      </div>
+      <div className="recruit">
+        <input type="number" min={1} value={n} onChange={e => setN(Math.max(0, Math.floor(Number(e.target.value))))} aria-label="Menge" />
+        <select value={res} onChange={e => setRes(e.target.value as Res)}>{RES.filter(r => r !== 'gold').map(r => <option key={r} value={r}>{RES_ICON[r]} {RES_LABEL[r]}</option>)}</select>
+      </div>
+      <div className="dealbox">
+        <span>{dir === 'sell' ? 'Du bekommst' : 'Du zahlst'} <b>💰 {fmt(gold)} Gold</b></span>
+        <span className="fine">Zum Kurs wären es {fmt(value)} Gold, also {dir === 'sell' ? `${fmt(value - gold)} Gold weniger` : `${fmt(gold - value)} Gold mehr`} als unter Spielern.</span>
+        <span className="fine">Limit: Waren im Wert von {fmt(PC_LIMIT)} Gold pro Runde, noch {fmt(Math.max(0, pcLeft))} frei.</span>
+      </div>
+      <button className="btn-gold" disabled={!!problem} onClick={() => post('market', { type: 'pc', dir, res, n })}>{dir === 'sell' ? 'Verkaufen' : 'Kaufen'}</button>
+      {problem && <p className="fine">{problem}</p>}
+    </section>
   );
 }

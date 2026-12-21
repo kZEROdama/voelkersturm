@@ -1,7 +1,7 @@
 // What one player is allowed to see of a world (fog of war).
 import { citiesOf, generalsFree, incomeOf, liveEta, missionProgress, ownedBy, total, trainLimit, capacity } from './engine';
 import type { GameMap } from './engine';
-import { MODE, generals } from './rules';
+import { MODE, PC_LIMIT, generals } from './rules';
 import type { Building, CityKind, MissionType, Mode, Stock, Troops } from './rules';
 import type { Cart, Fleet, Job, LogEntry, Offer, Trade, Voyage, World } from './types';
 import { canSee, marketPrices } from './market';
@@ -25,7 +25,7 @@ export interface WorldView {
   log: LogEntry[];
   carts: Cart[];        // own carts and carts coming to me
   voyages: Voyage[];    // own empty ships on the way home
-  market: { offers: Offer[]; prices: Record<Res, Price>; trades: Trade[] };
+  market: { offers: Offer[]; prices: Record<Res, Price>; trades: Trade[]; pcLeft: number };
 }
 
 export function viewFor(w: World, map: GameMap, pid: string | null): WorldView {
@@ -60,6 +60,6 @@ export function viewFor(w: World, map: GameMap, pid: string | null): WorldView {
     territories, armies, log,
     carts: (w.carts ?? []).filter(c => c.from === pid || c.to === pid),
     voyages: (w.voyages ?? []).filter(v => v.owner === pid),
-    market: { offers: pid ? (w.offers ?? []).filter(o => canSee(w, pid, o)) : [], prices: marketPrices(w), trades: (w.trades ?? []).slice(-10) }
+    market: { offers: pid ? (w.offers ?? []).filter(o => canSee(w, pid, o)) : [], prices: marketPrices(w), trades: (w.trades ?? []).slice(-10), pcLeft: me ? PC_LIMIT - (me.pcRound === w.round ? me.pcUsed ?? 0 : 0) : 0 }
   };
 }

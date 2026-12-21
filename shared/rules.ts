@@ -156,5 +156,9 @@ export const MARKET_SLOTS = 5;                 // open offers per player
 export const MARKET_DURATIONS = [1, 4, 8];     // rounds
 export const MARKET_BAND: [number, number] = [0.25, 4]; // allowed price vs. course
 export const MARKET_AVG_ROUNDS = 4;
+/** Trading with the computer: always possible, but worse than with players. */
+export const PC_SELL = 0.7;          // the computer pays 70 % of the course
+export const PC_BUY = 1.4;           // and asks 140 % of the course
+export const PC_LIMIT = 3000;        // gold value per round and realm
 /** Deal value 1..10 for the buyer: 10 = fair to the course, less the further off. ratio = what the buyer pays / what he gets (in gold). */
 export const dealScore = (ratio: number) => Math.max(1, Math.min(10, 10 - Math.round(Math.abs(ratio - 1) * 20)));
