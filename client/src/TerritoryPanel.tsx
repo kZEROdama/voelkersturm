@@ -35,7 +35,7 @@ export function TerritoryPanel({ view, id, send, moveFrom, setMoveFrom, onSail }
       <div className="harvest">
         {RES.map(k => <div key={k} className={k === m.res ? 'main' : ''} title={`${k}: ${hitHarvest(k, false)} pro Runde, ${hitHarvest(k, true)} wenn die ${t.number} gezogen wird`}><span>{RES_ICON[k]}</span><b>{hitHarvest(k, false)}</b><small>/{hitHarvest(k, true)}</small></div>)}
       </div>
-      <h3>Truppen</h3>
+      <h3>Truppen{t.troops && <span className="fine"> · {fmt(sum(t.troops))} / {fmt(t.capacity)} (höchstens)</span>}</h3>
       {t.troops ? (
         <div className="troops">{UNITS.map(u => <div key={u}><span>{UNIT_ICON[u]} {UNIT_LABEL[u]}</span><b>{fmt(t.troops![u])}</b>{t.training[u] ? <small> +{t.training[u]}</small> : null}</div>)}</div>
       ) : <p className="fine">Unbekannt: Hier hast du keine Späher in der Nähe.</p>}

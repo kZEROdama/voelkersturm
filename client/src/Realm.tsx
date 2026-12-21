@@ -46,7 +46,7 @@ export function Realm({ view, send, post, onShow }: { view: View; send: (o: Orde
         <table className="table"><thead><tr><th>Gebiet</th><th>Art</th><th>Truppen</th><th>Gebäude</th><th>Im Bau</th><th>Los</th><th></th></tr></thead>
           <tbody>{mine.map(([id, t]) => (
             <tr key={id}><td>{MAP[id].name}</td><td>{CITY_LABEL[t.city]}{t.ruin ? ' (Ruine)' : ''}</td>
-              <td>{t.troops ? UNITS.filter(u => t.troops![u]).map(u => `${UNIT_ICON[u]} ${t.troops![u]}`).join('  ') || '–' : '?'}</td>
+              <td>{t.troops ? UNITS.filter(u => t.troops![u]).map(u => `${UNIT_ICON[u]} ${t.troops![u]}`).join('  ') || '–' : '?'}{t.troops && <span className="fine"> · {fmt(UNITS.reduce((s, u) => s + t.troops![u], 0))} / {fmt(t.capacity)}</span>}</td>
               <td>{Object.keys(t.buildings).map(b => BUILDINGS[b as keyof typeof BUILDINGS].label + (BUILDINGS[b as keyof typeof BUILDINGS].max > 1 ? ' ' + t.buildings[b as keyof typeof BUILDINGS] : '')).join(', ') || '–'}{t.fleet && t.fleet.trans + t.fleet.war > 0 ? ` · ⛵ ${t.fleet.trans}/${t.fleet.war}` : ''}</td>
               <td>{t.jobs.map(j => (j.kind === 'stage' ? 'Rathaus' : j.kind === 'ship' ? (j.ship === 'war' ? 'Kriegsschiff' : 'Transporter') : BUILDINGS[j.building!].label) + ` (${j.left})`).join(', ') || '–'}</td>
               <td>{t.number}</td><td><button className="link" onClick={() => onShow(id)}>Auf Karte</button></td></tr>

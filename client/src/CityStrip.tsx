@@ -33,7 +33,7 @@ export function CityStrip({ view, selected, onShow }: { view: View; selected: st
           return (
             <button key={id} className={'citycard' + (id === selected ? ' on' : '')} onClick={() => onShow(id)} title={`${m.name} auf der Karte zeigen`}>
               <span className="cc-head"><b>{t.city === 'hauptstadt' ? '👑' : t.city === 'stadt' ? '🏰' : '🏠'} {m.name}</b><span className="fine">{RES_ICON[m.res]} · Los {t.number}</span></span>
-              <span className="cc-troops"><b>⚔️ {fmt(n)}</b><span className="fine">von {fmt(t.capacity)}{training ? ` · +${training} in Ausbildung` : ''}</span></span>
+              <span className="cc-troops"><b title="Truppen / höchstmögliche Anzahl" style={{ whiteSpace: 'nowrap' }}>⚔️ {fmt(n)} / {fmt(t.capacity)}</b>{training ? <span className="fine">+{training} in Ausbildung</span> : null}</span>
               <span className="cc-bar"><i style={{ width: fill + '%' }} className={fill >= 90 ? 'full' : ''} /></span>
               {t.troops && <span className="cc-units">{UNITS.map(u => <span key={u} title={UNIT_LABEL[u]}>{UNIT_ICON[u]} {fmt(t.troops![u])}</span>)}</span>}
               <span className="cc-blds">

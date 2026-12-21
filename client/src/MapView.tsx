@@ -143,7 +143,8 @@ export function MapView({ view, selected, onSelect, moveFrom, sailFrom, showNumb
           const big = m.size >= 3 || m.id === selected || tv.owner === view.me?.id;
           const showNum = showNumbers && detail && (big || pct >= 55);
           const troops = tv.troops ? tv.troops.nah + tv.troops.fern + tv.troops.reit + tv.troops.bel : null;
-          const tlabel = troops === null ? '' : (friends.has(tv.owner ?? '') ? '' : '~') + troops.toLocaleString('de-CH');
+          const known = friends.has(tv.owner ?? '');
+          const tlabel = troops === null ? '' : known ? `${troops.toLocaleString('de-CH')} / ${tv.capacity.toLocaleString('de-CH')}` : '~' + troops.toLocaleString('de-CH');
           const city = tv.city !== 'dorf';
           return <g key={m.id} transform={`translate(${x} ${y})`} pointerEvents="none">
             {city && <text y={(showNum ? -12 : -4) * u} fontSize={(tv.city === 'hauptstadt' ? 20 : 16) * u} textAnchor="middle">{tv.city === 'hauptstadt' ? '👑' : '🏰'}</text>}
