@@ -7,6 +7,7 @@ import {
   SHIPS, BERTHS_PER_LEVEL, SOLDIERS_PER_TRANSPORT, FISH_FOOD, SEA_FACTOR, MAX_SEA_ROUNDS, shipKm, CART_SIZE, CART_MAX_ROUND, CART_BONUS, CART_ROUNDS, RES_LABEL,
   RES_BUILDING, WERK_BONUS, MINE_PERK, PERK_DISCOUNT, LIVE_STEP_MS, LIVE_BATTLE_MS, LIVE_PAYOUT_MS
 } from './rules';
+import seaData from './sea-routes.json';
 import type { Building, MissionType, Mode, Perk, Res, Ship, Stock, Troops, Unit } from './rules';
 import type { Alliance, Army, Fleet, LogEntry, MapTerritory, Order, Player, Territory, World } from './types';
 import { aiTurn } from './ai';
@@ -48,6 +49,7 @@ export function neighbours(map: GameMap, id: string, withSea: boolean): string[]
   const t = map[id];
   return withSea ? [...t.land, ...t.sea] : t.land;
 }
+const SEA_INDEX = new Map(seaData.ids.map((id, i) => [id, i]));
 export const isNeighbour = (map: GameMap, a: string, b: string) => map[a].land.includes(b) || map[a].sea.includes(b);
 
 // ---------- world setup ----------
@@ -237,8 +239,13 @@ export const fleetOf = (t: Territory): Fleet => (t.fleet ??= { trans: 0, war: 0,
 export const berths = (t: Territory) => (t.buildings.hafen || 0) * BERTHS_PER_LEVEL;
 export const berthsUsed = (t: Territory) => (t.fleet ? t.fleet.trans + t.fleet.war : 0) + t.jobs.filter(j => j.kind === 'ship').length;
 /** Great-circle distance in km between two harbour sites. */
+/** Length of the sea route between two harbours: it stays on the water and goes around land (scripts/build-sea.mjs). */
 export function seaKm(map: GameMap, a: string, b: string) {
   const p = map[a].port, q = map[b].port; if (!p || !q) return Infinity;
+  if (a === b) return 0;
+  const i = SEA_INDEX.get(a), j = SEA_INDEX.get(b);
+  if (i !== undefined && j !== undefined) { const km = seaData.km[i][j]; return km > 0 ? km : Infinity; }
+  // harbours outside the precomputed table (test maps): straight line with a detour factor
   const r = Math.PI / 180, [l1, f1] = [p[0] * r, p[1] * r], [l2, f2] = [q[0] * r, q[1] * r];
   const h = Math.sin((f2 - f1) / 2) ** 2 + Math.cos(f1) * Math.cos(f2) * Math.sin((l2 - l1) / 2) ** 2;
   return 2 * 6371 * Math.asin(Math.min(1, Math.sqrt(h))) * SEA_FACTOR;

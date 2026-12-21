@@ -10,7 +10,7 @@ import { fmt } from './util';
 import { HarbourPanel } from './Harbour';
 import { landReach, seaReach } from './reach';
 import { MAX_SEA_ROUNDS, SOLDIERS_PER_TRANSPORT } from '../../shared/rules';
-import { seaRounds } from '../../shared/engine';
+import { seaKm, seaRounds } from '../../shared/engine';
 
 const sum = (t: Partial<Troops> | null) => (t ? UNITS.reduce((s, u) => s + (t[u] || 0), 0) : 0);
 
@@ -120,7 +120,7 @@ function MoveDialog({ view, from, to, send, close }: { view: View; from: string;
       {allied && <p className="warn">Das ist ein Mitglied deiner Allianz. Ein Angriff ist erlaubt, steht aber als Verrat in der Chronik.</p>}
       {noWay && <p className="warn">{MAP[to].name} ist von hier nicht erreichbar. Über Land geht es nur durch eigenes Gebiet{MAP[from].port && MAP[to].port ? (src.buildings.hafen ? `, übers Meer ist es zu weit (höchstens ${MAX_SEA_ROUNDS} Runden).` : `. Übers Meer braucht ${MAP[from].name} einen Hafen.`) : '.'}</p>}
       {bySea && <>
-        <p className="fine">⛵ Übers Meer ab dem Hafen {MAP[from].name} · {rounds} {rounds === 1 ? 'Runde' : 'Runden'} auf See.{attack ? ' Landung an der Küste.' : ''}</p>
+        <p className="fine">⛵ Übers Meer ab dem Hafen {MAP[from].name} · {fmt(seaKm(MAP, from, to))} km Seeweg · {rounds} {rounds === 1 ? 'Runde' : 'Runden'} auf See.{attack ? ' Landung an der Küste.' : ''}</p>
         {!fleet.trans && <p className="warn">Im Hafen liegt kein Transporter. Bau zuerst Transportschiffe im Hafen.</p>}
         <label className="slider"><span>⛵ Transporter</span><input type="range" min={fleet.trans ? 1 : 0} max={fleet.trans} value={trans} disabled={!fleet.trans} onChange={e => setShips(Number(e.target.value))} /><b>{trans} / {fleet.trans}</b></label>
         <label className="slider"><span>⚔ Kriegsschiffe</span><input type="range" min={0} max={fleet.war} value={escort} disabled={!fleet.war} onChange={e => setEscort(Number(e.target.value))} /><b>{escort} / {fleet.war}</b></label>

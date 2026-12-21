@@ -12,6 +12,15 @@ type LL = [number, number];
 // a globe like in the mockup: orthographic projection, drag turns it, zoom makes everything bigger
 const W = 1400, H = 760, R0 = 370, ZMIN = 0.8, ZMAX = 24;
 let geoCache: Promise<Geo> | null = null;
+let routeCache: Promise<Record<string, LL[]>> | null = null;
+/** Sea routes between harbours (they go around land), drawn for fleets at sea. */
+const loadRoutes = () => (routeCache ??= fetch('/sea-routes.json').then(r => r.json()).catch(() => ({})));
+/** Point at share k (0 … 1) of the way along a route, and a point slightly ahead for the heading. */
+function along(route: LL[], k: number): [LL, LL] {
+  const seg = route.slice(1).map((p, i) => geoDistance(route[i], p)), total = seg.reduce((a, b) => a + b, 0) || 1;
+  const at = (t: number): LL => { let d = Math.max(0, Math.min(1, t)) * total; for (let i = 0; i < seg.length; i++) { if (d <= seg[i] || i === seg.length - 1) return geoInterpolate(route[i], route[i + 1])(seg[i] ? Math.min(1, d / seg[i]) : 0) as LL; d -= seg[i]; } return route[route.length - 1]; };
+  return [at(k), at(Math.min(1, k + 0.01))];
+}
 const loadGeo = () => (geoCache ??= fetch('/map.geo.json').then(r => r.json()));
 const clampLat = (v: number) => Math.max(-80, Math.min(80, v));
 const clampZ = (z: number) => Math.max(ZMIN, Math.min(ZMAX, z));
@@ -24,6 +33,9 @@ export function MapView({ view, selected, onSelect, moveFrom, sailFrom, showNumb
   const drag = useRef<{ x: number; y: number; lon: number; lat: number; moved: boolean } | null>(null);
   const svg = useRef<SVGSVGElement>(null);
   useEffect(() => { loadGeo().then(setGeo); }, []);
+  const [routes, setRoutes] = useState<Record<string, LL[]> | null>(null);
+  useEffect(() => { if (view.armies.some(a => a.sea)) loadRoutes().then(setRoutes); }, [view.armies]);
+  const seaRoute = (a: string, b: string): LL[] => routes?.[a + '|' + b] ?? routes?.[b + '|' + a]?.slice().reverse() ?? [MAP[a].port!, MAP[b].port!];
   // ships at sea glide on slowly: redraw every second while a fleet is under way
   const [clock, setClock] = useState(() => Date.now());
   const sailing = view.armies.some(a => a.sea);
@@ -156,11 +168,12 @@ export function MapView({ view, selected, onSelect, moveFrom, sailFrom, showNumb
         })}
         {view.armies.map(a => {
           if (a.sea && MAP[a.sea.port]?.port && MAP[a.target]?.port) {
-            const A = MAP[a.sea.port].port!, B = MAP[a.target].port!, k = Math.min(1, (a.sea.total - a.sea.left + roundPart) / Math.max(1, a.sea.total));
-            const at = geoInterpolate(A, B)(k) as LL, ahead = geoInterpolate(A, B)(Math.min(1, k + 0.02)) as LL;
+            const k = Math.min(1, (a.sea.total - a.sea.left + roundPart) / Math.max(1, a.sea.total));
+            const route = seaRoute(a.sea.port, a.target);
+            const [at, ahead] = along(route, k);
             const [bx, by] = xy(at), [nx, ny] = xy(ahead), show = onFront(at);
             return <g key={a.id} pointerEvents="none">
-              <path d={line(A, B)} fill="none" stroke={color[a.owner]} strokeWidth={2.5} strokeDasharray={a.attack ? '9 5' : '4 4'} opacity={0.95} markerEnd={`url(#arrow-${a.owner})`} />
+              <path d={path({ type: 'LineString', coordinates: route }) || ''} fill="none" stroke={color[a.owner]} strokeWidth={2.5} strokeDasharray={a.attack ? '9 5' : '4 4'} opacity={0.95} markerEnd={`url(#arrow-${a.owner})`} />
               {show && <g transform={`translate(${bx} ${by}) rotate(${Math.atan2(ny - by, nx - bx) * 180 / Math.PI}) scale(${1.6 * u})`}>{boat('#6b4a2b', color[a.owner])}</g>}
               {show && <text x={bx} y={by - 14 * u} fontSize={10 * u} textAnchor="middle" className="maplabel">{a.attack ? '⚔️' : '🛡️'} {(a.size ?? 0).toLocaleString('de-CH')} · {a.sea.left} R</text>}
             </g>;
