@@ -1,8 +1,8 @@
 import { useState } from 'react';
 import type { View } from './api';
 import { MAP } from '../../shared/map';
-import { BUILDINGS, PERK_DISCOUNT, RES, RES_BUILDING, RES_ICON, ROMAN, UNITS, UNIT_COST, UNIT_ICON, UNIT_LABEL, UNIT_NAMES } from '../../shared/rules';
-import type { Building, Unit } from '../../shared/rules';
+import { BERTHS_PER_LEVEL, FISH_FOOD, SHIPS, BUILDINGS, PERK_DISCOUNT, RES, RES_BUILDING, RES_ICON, ROMAN, UNITS, UNIT_COST, UNIT_ICON, UNIT_LABEL, UNIT_NAMES } from '../../shared/rules';
+import type { Building, Ship, Unit } from '../../shared/rules';
 import type { Order } from '../../shared/types';
 import type { TerritoryView } from '../../shared/view';
 import { fmt } from './util';
@@ -17,7 +17,7 @@ export function CityStrip({ view, selected, onShow, send }: { view: View; select
   const own = Object.entries(view.territories).filter(([, t]) => t.owner === me.id)
     .sort(([a, x], [b, y]) => ORDER[x.city] - ORDER[y.city] || MAP[a].name.localeCompare(MAP[b].name, 'de'));
   const cities = own.filter(([, t]) => t.city !== 'dorf');
-  const shown = villages ? own : cities;
+  const shown = villages ? own : own.filter(([id, t]) => t.city !== 'dorf' || id === selected);
   const total = (t: (typeof own)[number][1]) => t.troops ? UNITS.reduce((s, u) => s + t.troops![u], 0) : 0;
   const all = own.reduce((s, [, t]) => s + total(t), 0);
   const mine = view.armies.filter(a => a.own).reduce((s, a) => s + (a.size ?? 0), 0);
@@ -82,32 +82,61 @@ function Recruit({ view, id, t, send }: { view: View; id: string; t: TerritoryVi
   );
 }
 
-const QUICK: { b: Building; icon: string }[] = [{ b: 'mauer', icon: '🧱' }, { b: 'festung', icon: '🏯' }, { b: 'hafen', icon: '⚓' }];
-/** Build walls, fortress and harbour right from the city card. */
+/** Build everything right from the city card: resource building (Gutshof …), barracks, town rights, walls, fortress, harbour, fishery and ships. */
 function QuickBuild({ view, id, t, send }: { view: View; id: string; t: TerritoryView; send: (o: Order) => Promise<boolean> }) {
   const me = view.me!, m = MAP[id];
-  const perk = Object.entries(view.territories).some(([tid, x]) => x.owner === me.id && MAP[tid].perk === 'festung');
-  const items = QUICK.filter(({ b }) => b !== 'hafen' || m.port).filter(({ b }) => !BUILDINGS[b].needs || BUILDINGS[b].needs!.includes(t.city));
-  if (!items.length) return null;
+  const hasPerk = (p: string) => Object.entries(view.territories).some(([tid, x]) => x.owner === me.id && MAP[tid].perk === p);
+  const disc = (c: Partial<Record<string, number>>, on: boolean) => on ? Object.fromEntries(Object.entries(c).map(([k, v]) => [k, Math.round((v || 0) * PERK_DISCOUNT)])) : c;
+  const costLine = (c: Partial<Record<string, number>>) => RES.filter(k => c[k]).map(k => `${RES_ICON[k]} ${fmt(c[k]!)}`).join(' ');
+  const poor = (c: Partial<Record<string, number>>) => RES.some(k => (c[k] || 0) > me.stock[k]);
+  const items: { b: Building; icon: string; label: string }[] = [
+    { b: 'werk' as Building, icon: RES_ICON[m.res], label: RES_BUILDING[m.res] },
+    { b: 'stadtrechte' as Building, icon: '📜', label: 'Stadtrechte' },
+    { b: 'kaserne' as Building, icon: '⚔️', label: 'Kaserne' },
+    { b: 'mauer' as Building, icon: '🧱', label: 'Stadtmauer' },
+    { b: 'festung' as Building, icon: '🏯', label: 'Festung' },
+    ...(m.port ? [{ b: 'hafen' as Building, icon: '⚓', label: 'Hafen' }] : []),
+    ...(t.buildings.hafen ? [{ b: 'fischerei' as Building, icon: '🎣', label: 'Fischerei' }] : []),
+  ].filter(({ b }) => !BUILDINGS[b].needs || BUILDINGS[b].needs!.includes(t.city));
+  const lvlName = (b: Building, l: number) => BUILDINGS[b].max > 1 ? ' ' + ROMAN[l - 1] : '';
+  const fleet = t.fleet ?? { trans: 0, war: 0, fishing: true };
+  const berths = (t.buildings.hafen || 0) * BERTHS_PER_LEVEL, used = fleet.trans + fleet.war + t.jobs.filter(j => j.kind === 'ship').length;
   return (
-    <div className="cc-build">
-      {items.map(({ b, icon }) => {
-        const def = BUILDINGS[b], have = t.buildings[b] || 0, lvl = have + 1;
-        const job = t.jobs.find(j => j.building === b);
-        const done = have >= def.max;
-        const locked = me.stage < def.minStage;
-        const raw = def.cost(lvl), cost = b === 'festung' && perk ? Object.fromEntries(Object.entries(raw).map(([k, v]) => [k, Math.round((v || 0) * PERK_DISCOUNT)])) : raw;
-        const poor = RES.some(k => (cost[k] || 0) > me.stock[k]);
-        const name = def.label + (def.max > 1 ? ' ' + ROMAN[(done ? have : lvl) - 1] : '');
-        const costText = RES.filter(k => cost[k]).map(k => `${RES_ICON[k]} ${fmt(cost[k]!)}`).join(' ');
-        const title = done ? `${name}: gebaut` : job ? `${name}: im Bau, noch ${job.left} ${job.left === 1 ? 'Runde' : 'Runden'}` : locked ? `${name}: ab Rathaus Stufe ${ROMAN[def.minStage - 1]}` : `${name} bauen: ${costText} · ${def.rounds(lvl)} ${def.rounds(lvl) === 1 ? 'Runde' : 'Runden'}${poor ? ' · zu wenig Rohstoffe' : ''}`;
-        return (
-          <button key={b} className={'cc-bbtn' + (done ? ' done' : job ? ' busy' : '')} disabled={done || !!job || locked || poor} title={title} onClick={() => send({ type: 'build', at: id, building: b })}>
-            <span>{icon} {name}</span>
-            <small>{done ? '✓ gebaut' : job ? `🔨 noch ${job.left} R` : locked ? `ab Stufe ${ROMAN[def.minStage - 1]}` : costText}</small>
-          </button>
-        );
-      })}
-    </div>
+    <>
+      <div className="cc-build">
+        {items.map(({ b, icon, label }) => {
+          const def = BUILDINGS[b], have = t.buildings[b] || 0, lvl = have + 1;
+          const job = t.jobs.find(j => j.building === b);
+          const done = have >= def.max;
+          const need = done ? 0 : def.stageFor ? def.stageFor(lvl) : def.minStage;
+          const locked = !done && me.stage < need;
+          const cost = disc(def.cost(lvl), b === 'festung' && hasPerk('festung'));
+          const name = label + lvlName(b, done ? have : lvl);
+          const title = done ? `${label}${lvlName(b, have)}: fertig` : job ? `${name}: im Bau, noch ${job.left} ${job.left === 1 ? 'Runde' : 'Runden'}` : locked ? `${name}: ab Rathaus Stufe ${ROMAN[need - 1]}` : `${name} bauen: ${costLine(cost)} · ${def.rounds(lvl)} ${def.rounds(lvl) === 1 ? 'Runde' : 'Runden'} · ${def.text}${poor(cost) ? ' · zu wenig Rohstoffe' : ''}`;
+          return (
+            <button key={b} className={'cc-bbtn' + (done ? ' done' : job ? ' busy' : '')} disabled={done || !!job || locked || poor(cost)} title={title} onClick={() => send({ type: 'build', at: id, building: b })}>
+              <span>{icon} {name}</span>
+              <small>{done ? '✓ fertig' : job ? `🔨 noch ${job.left} R` : locked ? `ab Stufe ${ROMAN[need - 1]}` : costLine(cost)}</small>
+            </button>
+          );
+        })}
+      </div>
+      {!!t.buildings.hafen && <div className="cc-build">
+        {(Object.keys(SHIPS) as Ship[]).map(s => {
+          const d = SHIPS[s], locked = me.stage < d.minStage, cost = disc(d.cost, hasPerk('schiffe')), full = used >= berths;
+          const have = s === 'war' ? fleet.war : fleet.trans;
+          return (
+            <button key={s} className="cc-bbtn" disabled={locked || full || poor(cost)} title={locked ? `ab Rathaus Stufe ${ROMAN[d.minStage - 1]}` : full ? `Hafen voll (${used} von ${berths} Plätzen)` : `${d.label} bauen: ${costLine(cost)} · 1 Runde · ${d.text}`} onClick={() => send({ type: 'ship', at: id, ship: s })}>
+              <span>{s === 'war' ? '⚔ Kriegsschiff' : '⛵ Transporter'} <b>{have}</b></span>
+              <small>{locked ? `ab Stufe ${ROMAN[d.minStage - 1]}` : full ? 'Hafen voll' : costLine(cost)}</small>
+            </button>
+          );
+        })}
+        {!!t.buildings.fischerei && <button className="cc-bbtn" onClick={() => send({ type: 'fishing', at: id, on: !fleet.fishing })} title={fleet.fishing ? 'Fischerboote einholen' : 'Fischerboote auslaufen lassen'}>
+          <span>🎣 {fleet.fishing ? 'Boote draussen' : 'Boote im Hafen'}</span>
+          <small>{fleet.fishing ? `+${t.buildings.fischerei * FISH_FOOD} Nahrung · einholen` : 'auslaufen lassen'}</small>
+        </button>}
+      </div>}
+    </>
   );
 }

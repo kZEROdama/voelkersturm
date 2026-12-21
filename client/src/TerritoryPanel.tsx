@@ -1,13 +1,11 @@
 import { useState } from 'react';
 import type { View } from './api';
 import { MAP } from '../../shared/map';
-import { BUILDINGS, CITY_LABEL, CONTINENTS, FORTRESS_BONUS, RES, RES_ICON, SIEGE_BREAK, TERRAIN_BONUS, TERRAIN_LABEL, UNITS, UNIT_COST, UNIT_ICON, UNIT_LABEL, UNIT_NAMES, WALL_BONUS, ROMAN, HARVEST_BASE, HARVEST_MISS, CITY_PROD, RES_BUILDING, RES_LABEL, PERK_TEXT, PERK_DISCOUNT, WERK_BONUS } from '../../shared/rules';
-import type { Perk } from '../../shared/rules';
-import type { Building, Troops, Unit } from '../../shared/rules';
-import { combatRound, costText, specialityBoost, stageMult } from '../../shared/engine';
+import { BUILDINGS, CITY_LABEL, CONTINENTS, FORTRESS_BONUS, RES, RES_ICON, SIEGE_BREAK, TERRAIN_BONUS, TERRAIN_LABEL, UNITS, UNIT_ICON, UNIT_LABEL, WALL_BONUS, ROMAN, HARVEST_BASE, HARVEST_MISS, CITY_PROD, RES_LABEL, PERK_TEXT, RES_BUILDING } from '../../shared/rules';
+import type { Building, Troops } from '../../shared/rules';
+import { combatRound, specialityBoost, stageMult } from '../../shared/engine';
 import type { Order } from '../../shared/types';
 import { fmt } from './util';
-import { HarbourPanel } from './Harbour';
 import { landReach, seaReach } from './reach';
 import { MAX_SEA_ROUNDS, SOLDIERS_PER_TRANSPORT } from '../../shared/rules';
 import { seaKm, seaRounds } from '../../shared/engine';
@@ -18,14 +16,8 @@ export function TerritoryPanel({ view, id, send, moveFrom, setMoveFrom }: { view
   const m = MAP[id], t = view.territories[id], me = view.me;
   const owner = view.players.find(p => p.id === t.owner);
   const mine = !!me && t.owner === me.id;
-  const [unit, setUnit] = useState<Unit>('nah');
-  const [n, setN] = useState(20);
-  const free = t.capacity - sum(t.troops) - sum(t.training);
-  const trainLeft = t.trainLimit - sum(t.training);
   const werk = t.buildings.werk || 0;
   const hitHarvest = (k: string, hit: boolean) => Math.round(HARVEST_BASE * (hit ? 1 : HARVEST_MISS) * CITY_PROD[t.ruin ? 'dorf' : t.city] * (m.weights[k] || 0) / 100 * (k === m.res ? specialityBoost(m, werk) : 1));
-  const perk = (p: Perk) => !!me && Object.entries(view.territories).some(([tid, x]) => x.owner === me.id && MAP[tid].perk === p);
-  const cheaper = (c: Partial<Record<string, number>>, on: boolean) => on ? Object.fromEntries(Object.entries(c).map(([k, v]) => [k, Math.round((v || 0) * PERK_DISCOUNT)])) : c;
 
   if (moveFrom && moveFrom !== id) return <MoveDialog view={view} from={moveFrom} to={id} send={send} close={() => setMoveFrom(null)} />;
 
@@ -42,9 +34,9 @@ export function TerritoryPanel({ view, id, send, moveFrom, setMoveFrom }: { view
       {t.troops ? (
         <div className="troops">{UNITS.map(u => <div key={u}><span>{UNIT_ICON[u]} {UNIT_LABEL[u]}</span><b>{fmt(t.troops![u])}</b>{t.training[u] ? <small> +{t.training[u]}</small> : null}</div>)}</div>
       ) : <p className="fine">Unbekannt: Hier hast du keine Späher in der Nähe.</p>}
-      {Object.keys(t.buildings).length > 0 && <p className="fine">Gebäude: {(Object.keys(t.buildings) as Building[]).map(b => BUILDINGS[b].label + (BUILDINGS[b].max > 1 ? ' ' + t.buildings[b] : '')).join(', ')}</p>}
+      {Object.keys(t.buildings).length > 0 && <p className="fine">Gebäude: {(Object.keys(t.buildings) as Building[]).map(b => (b === 'werk' ? RES_BUILDING[m.res] : BUILDINGS[b].label) + (BUILDINGS[b].max > 1 ? ' ' + t.buildings[b] : '')).join(', ')}</p>}
       {!mine && t.fleet && (t.fleet.trans + t.fleet.war > 0) && <p className="fine">Im Hafen: {t.fleet.trans} Transporter, {t.fleet.war} Kriegsschiffe</p>}
-      {mine && t.jobs.length > 0 && <p className="fine">Im Bau: {t.jobs.map(j => (j.kind === 'stage' ? `Rathaus ${ROMAN[j.level - 1]}` : j.kind === 'ship' ? (j.ship === 'war' ? 'Kriegsschiff' : 'Transportschiff') : BUILDINGS[j.building!].label + (BUILDINGS[j.building!].max > 1 ? ' ' + j.level : '')) + ` (noch ${j.left} ${j.left === 1 ? 'Runde' : 'Runden'})`).join(', ')}</p>}
+      {mine && t.jobs.length > 0 && <p className="fine">Im Bau: {t.jobs.map(j => (j.kind === 'stage' ? `Rathaus ${ROMAN[j.level - 1]}` : j.kind === 'ship' ? (j.ship === 'war' ? 'Kriegsschiff' : 'Transportschiff') : (j.building === 'werk' ? RES_BUILDING[m.res] : BUILDINGS[j.building!].label) + (BUILDINGS[j.building!].max > 1 ? ' ' + j.level : '')) + ` (noch ${j.left} ${j.left === 1 ? 'Runde' : 'Runden'})`).join(', ')}</p>}
 
       {mine && me && (
         <>
@@ -53,33 +45,7 @@ export function TerritoryPanel({ view, id, send, moveFrom, setMoveFrom }: { view
             {t.taken && t.city !== 'dorf' && <button className="btn-red" onClick={() => send({ type: 'raze', at: id })}>Stadt schleifen</button>}
           </div>
           {me.generalsFree <= 0 && <p className="fine">Alle {me.generals} Heerführer sind unterwegs. Einer wird frei, sobald sein Heer ankommt.</p>}
-          <h3>Ausbilden</h3>
-          <p className="fine">Plätze frei: {fmt(Math.max(0, free))} von {fmt(t.capacity)} · diese Runde noch {Math.max(0, trainLeft)} von {t.trainLimit}</p>
-          <div className="pills">{UNITS.map(u => <button key={u} className={unit === u ? 'on' : ''} aria-pressed={unit === u} onClick={() => setUnit(u)}>{UNIT_ICON[u]} {UNIT_NAMES[u][me.stage - 1]}</button>)}</div>
-          <div className="recruit">
-            <input type="number" min={1} max={Math.max(1, Math.min(free, trainLeft))} value={n} onChange={e => setN(Math.max(1, Number(e.target.value) || 1))} aria-label="Anzahl" />
-            <span className="fine">{costText(cheaper(UNIT_COST[unit], unit === 'reit' && perk('reiterei')), n)}{unit === 'reit' && perk('reiterei') ? ' (−10 %)' : ''}</span>
-            <button className="btn-gold" onClick={() => send({ type: 'recruit', at: id, unit, n })}>Ausbilden</button>
-          </div>
-          <WerkCard id={id} lvl={werk} stage={me.stage} building={t.jobs.some(j => j.building === 'werk')} send={send} />
-          <h3>Bauen</h3>
-          <div className="builds">
-            {(Object.keys(BUILDINGS) as Building[]).map(b => {
-              const def = BUILDINGS[b], lvl = (t.buildings[b] || 0) + 1;
-              if (b === 'stadtrechte' && t.city !== 'dorf') return null;
-              if (lvl > def.max) return null;
-              if (def.needs && !def.needs.includes(t.city)) return null;
-              if (b === 'werk' || b === 'fischerei' || (b === 'hafen' && (!m.port || t.buildings.hafen))) return null;
-              const locked = me.stage < def.minStage;
-              return (
-                <div key={b} className="build">
-                  <div><b>{def.label}{def.max > 1 ? ` ${lvl}` : ''}</b><span className="fine">{def.text}</span><span className="fine">{costText(cheaper(def.cost(lvl), b === 'festung' && perk('festung')))}{b === 'festung' && perk('festung') ? ' (−10 %)' : ''} · {def.rounds(lvl)} {def.rounds(lvl) === 1 ? 'Runde' : 'Runden'}</span></div>
-                  <button className="btn-ghost-dark" disabled={locked} onClick={() => send({ type: 'build', at: id, building: b })}>{locked ? `ab Stufe ${ROMAN[def.minStage - 1]}` : 'Bauen'}</button>
-                </div>
-              );
-            })}
-          </div>
-          {!!t.buildings.hafen && <HarbourPanel view={view} id={id} send={send} />}
+          <p className="fine">Bauen, Ausbilden und Schiffe: unten unter <button className="link" onClick={() => document.querySelector('.citystrip')?.scrollIntoView({ behavior: 'smooth' })}>Meine Städte</button>.</p>
         </>
       )}
       {!mine && me && <p className="fine">Um hier anzugreifen: Wähle eines deiner Gebiete, klicke «Truppen bewegen» und dann dieses Gebiet.</p>}
@@ -155,18 +121,3 @@ function MoveDialog({ view, from, to, send, close }: { view: View; from: string;
 }
 
 /** The resource building of a territory: one per territory, levels 1 to 5, +25 % on the speciality each. */
-function WerkCard({ id, lvl, stage, building, send }: { id: string; lvl: number; stage: number; building: boolean; send: (o: Order) => Promise<boolean> }) {
-  const m = MAP[id], def = BUILDINGS.werk, name = RES_BUILDING[m.res], next = lvl + 1;
-  const maxed = lvl >= def.max, need = maxed ? 0 : def.stageFor!(next), locked = !maxed && stage < need;
-  return (
-    <div className="werk">
-      <div className="row-between"><b>{RES_ICON[m.res]} {name}</b><span className="fine">{lvl ? `Stufe ${lvl} · +${Math.round(lvl * WERK_BONUS * 100)} % ${RES_LABEL[m.res]}` : 'noch nicht gebaut'}</span></div>
-      <div className="pips">{Array.from({ length: def.max }, (_, i) => <span key={i} className={i < lvl ? 'on' : ''} />)}</div>
-      <p className="fine">{maxed ? 'Höchste Stufe erreicht. Mehr Ertrag gibt es jetzt nur über Handel oder neue Gebiete.' : `Stufe ${next}: ${costText(def.cost(next))} · ${def.rounds(next)} ${next === 1 ? 'Runde' : 'Runden'} · braucht Rathaus ${ROMAN[need - 1]}`}</p>
-      <button className="btn-ghost-dark wide" disabled={maxed || locked || building} onClick={() => send({ type: 'build', at: id, building: 'werk' })}>
-        {maxed ? 'Maximum erreicht (Stufe 5)' : building ? 'Wird gebaut …' : locked ? `Erst ab Rathaus ${ROMAN[need - 1]} (du hast ${ROMAN[stage - 1]})` : `${lvl ? `Ausbauen auf Stufe ${next}` : `${name} bauen`} (+25 %)`}
-      </button>
-      <p className="fine">Ein Rohstoffgebäude pro Gebiet, höchstens Stufe 5. Wird das Gebiet erobert, sinkt es um eine Stufe.</p>
-    </div>
-  );
-}
