@@ -8,8 +8,9 @@ import { MAP } from '../shared/map';
 import { addComputer, addPlayer, joinRunning, allianceAction, applyOrder, cancelArmy, createWorld, leaveWorld, removeComputer, startWorld, tick } from '../shared/engine';
 import { viewFor } from '../shared/view';
 import { marketAction } from '../shared/market';
-import { MISSIONS, MODE, RETREAT_OPTIONS } from '../shared/rules';
-import type { MissionType, Mode } from '../shared/rules';
+import { CPU_LEVEL, MISSIONS, MODE, RETREAT_OPTIONS } from '../shared/rules';
+import type { CpuLevel, MissionType, Mode } from '../shared/rules';
+const cleanLevel = (v: unknown): CpuLevel => (typeof v === 'string' && v in CPU_LEVEL ? v as CpuLevel : 'mittel');
 import type { Order, World } from '../shared/types';
 import type { Store } from './store';
 
@@ -133,6 +134,7 @@ export function createApp(store: Store, opts: { secureCookies?: boolean; cronKey
     return withWorld(w.id, async () => {
       const p = addPlayer(w, u.id, realm, mission);
       if (typeof p === 'string') throw bad(p);
+      w.cpuLevel = cleanLevel(req.body?.cpuLevel);
       for (let i = 0; i < computers; i++) addCpu(w, 'zufall');
       await store.saveWorld(w); await store.addMember(w.id, u.id, p.id);
       return { id: w.id };
@@ -209,6 +211,17 @@ export function createApp(store: Store, opts: { secureCookies?: boolean; cronKey
     });
   }
   app.post('/api/worlds/:id/computer', wrap(req => founderLobby(req, w => { const p = addCpu(w, req.body?.mission ?? 'zufall'); return { ok: true, text: `${p.realm} spielt mit.` }; })));
+  // the founder can make the computers easier or harder at any time, also during the game
+  app.post('/api/worlds/:id/cpu-level', wrap(async req => {
+    const u = await needUser(req); const id = worldId(req);
+    return withWorld(id, async () => {
+      const row = await store.loadWorld(id); if (!row) throw new HttpError(404, 'Diese Welt gibt es nicht.');
+      if (row.creator !== u.id) throw new HttpError(403, 'Nur wer die Welt gegründet hat, kann das.');
+      const lvl = cleanLevel(req.body?.level); row.data.cpuLevel = lvl;
+      await store.saveWorld(row.data);
+      return { ok: true, text: `Computergegner spielen jetzt «${CPU_LEVEL[lvl].label}».` };
+    });
+  }));
   app.post('/api/worlds/:id/computer/remove', wrap(req => founderLobby(req, w => { const r = removeComputer(w, String(req.body?.player ?? '')); if (!r.ok) throw bad(r.error); return r; })));
 
   // ---------- friends and invitations ----------

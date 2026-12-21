@@ -164,3 +164,11 @@ export const PC_BUY = 1.4;           // and asks 140 % of the course
 export const PC_LIMIT = 3000;        // gold value per round and realm
 /** Deal value 1..10 for the buyer: 10 = fair to the course, less the further off. ratio = what the buyer pays / what he gets (in gold). */
 export const dealScore = (ratio: number) => Math.max(1, Math.min(10, 10 - Math.round(Math.abs(ratio - 1) * 20)));
+
+/** How strong the computer opponents play. Old worlds without a setting play 'schwer'. */
+export type CpuLevel = 'leicht' | 'mittel' | 'schwer';
+export const CPU_LEVEL: Record<CpuLevel, { label: string; text: string; attackRatio: number; maxAttacks: number; recruitShare: number; sea: boolean; garrisonBorder: number; werkMax: number; stageReserve: number }> = {
+  leicht: { label: 'Leicht', text: 'Greift nur klar überlegen an, höchstens einmal pro Runde, keine Landungen übers Meer. Baut und rüstet langsam.', attackRatio: 2.6, maxAttacks: 1, recruitShare: 0.4, sea: false, garrisonBorder: 0.5, werkMax: 2, stageReserve: 2 },
+  mittel: { label: 'Mittel', text: 'Greift mit deutlicher Übermacht an, höchstens zweimal pro Runde. Rüstet solide auf.', attackRatio: 1.9, maxAttacks: 2, recruitShare: 0.7, sea: true, garrisonBorder: 0.4, werkMax: 4, stageReserve: 1.3 },
+  schwer: { label: 'Schwer', text: 'Nutzt jede Chance, greift an mehreren Fronten an und landet übers Meer.', attackRatio: 1.5, maxAttacks: 99, recruitShare: 1, sea: true, garrisonBorder: 0.35, werkMax: 5, stageReserve: 1 },
+};

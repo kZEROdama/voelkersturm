@@ -8,10 +8,11 @@ import { Realm } from './Realm';
 import { Market } from './Market';
 import { CityStrip } from './CityStrip';
 import { HarbourPanel } from './Harbour';
+import { KingDrop } from './KingDrop';
 import { AllianceChat, Chat } from './AllianceChat';
 import { MAP } from '../../shared/map';
-import { MISSIONS, MODE, RES, RES_ICON, RES_LABEL, ROMAN, STAGE_NAMES } from '../../shared/rules';
-import type { MissionType } from '../../shared/rules';
+import { CPU_LEVEL, MISSIONS, MODE, RES, RES_ICON, RES_LABEL, ROMAN, STAGE_NAMES } from '../../shared/rules';
+import type { CpuLevel, MissionType } from '../../shared/rules';
 import type { Order } from '../../shared/types';
 import { clock, countdown, fmt } from './util';
 
@@ -24,6 +25,9 @@ export function Game({ id, me, onBack }: { id: number; me: Me; onBack: () => voi
   const [tab, setTab] = useState<Tab>('karte');
   const [sel, setSel] = useState<string | null>(null);
   const [harbour, setHarbour] = useState<string | null>(null);
+  // the draw shows once per world and browser, for a fresh start (or a late join)
+  const [dropDone, setDropDone] = useState(() => localStorage.getItem('vs-drop-' + id) === '1');
+  const endDrop = () => { localStorage.setItem('vs-drop-' + id, '1'); setDropDone(true); };
   const [moveFrom, setMoveFrom] = useState<string | null>(null);
   const [rankOpen, setRankOpen] = useState(true);
   const [focus, setFocus] = useState<{ id: string; n: number } | null>(null);
@@ -97,6 +101,9 @@ export function Game({ id, me, onBack }: { id: number; me: Me; onBack: () => voi
         <span className="spacer" />
         {my && w.status === 'running' && <button className={'tabaction' + (inviteOpen ? ' on' : '')} onClick={() => setInviteOpen(o => !o)}>+ Freunde einladen</button>}
         {my && w.status === 'running' && !my.out && <button className="tabaction" onClick={surrender}>⚑ Aufgeben</button>}
+        {view.creator && w.status === 'running' && view.players.some(p => p.cpu && !p.out) && <select className="tabaction" aria-label="Stärke der Computergegner" title="Stärke der Computergegner" value={w.cpuLevel} onChange={async e => { try { const r = await api<{ text: string }>('POST', `/api/worlds/${id}/cpu-level`, { level: e.target.value }); setToast({ text: r.text }); load(); } catch (err) { setToast({ text: (err as Error).message, bad: true }); } }}>
+          {(Object.keys(CPU_LEVEL) as CpuLevel[]).map(k => <option key={k} value={k}>🤖 Computer: {CPU_LEVEL[k].label}</option>)}
+        </select>}
         {view.creator && <button className="tabaction danger" onClick={removeWorld}>Welt löschen</button>}
       </nav>
       {tab === 'karte' && (
@@ -110,6 +117,8 @@ export function Game({ id, me, onBack }: { id: number; me: Me; onBack: () => voi
               {!moveFrom && <span className="fine">Ziehen dreht die Weltkugel, Mausrad oder Doppelklick zoomt. Je näher du zoomst, desto grösser werden Städte, Truppen und Losnummern. Das Symbol an der Losnummer zeigt die Spezialität.</span>}
             </div>
             <div className="mapbox">
+              {!dropDone && w.status === 'running' && my?.capital && !my.out && Object.values(view.territories).filter(t => t.owner === my.id).length <= w.startCities + 1 && tab === 'karte' &&
+                <KingDrop capital={my.capital} realm={my.realm} color={my.color} onFocus={() => show(my.capital!)} onDone={endDrop} />}
               <MapView view={view} selected={sel} onSelect={select} moveFrom={moveFrom} showNumbers={numbers} showTroops={troopsOn} focus={focus} onHarbour={hid => { setMoveFrom(null); setSel(hid); setHarbour(hid); }} />
               <div className="mapside">
                 <div className="mapcard">
@@ -182,6 +191,9 @@ function WorldLobby({ view, id, onBack, reload }: { view: View; id: number; onBa
               {(Object.keys(MISSIONS) as MissionType[]).map(m => <button type="button" key={m} className={cpuMission === m ? 'on' : ''} onClick={() => setCpuMission(m)}>{MISSIONS[m].icon} {MISSIONS[m].title}</button>)}
             </div>
             <button className="btn-brown small" onClick={() => call(`/api/worlds/${id}/computer`, { mission: cpuMission })}>Computer hinzufügen</button>
+            <h3>Stärke der Computergegner</h3>
+            <div className="pills">{(Object.keys(CPU_LEVEL) as CpuLevel[]).map(k => <button type="button" key={k} className={view.world.cpuLevel === k ? 'on' : ''} aria-pressed={view.world.cpuLevel === k} onClick={() => call(`/api/worlds/${id}/cpu-level`, { level: k })}>{k === 'leicht' ? '🟢' : k === 'mittel' ? '🟡' : '🔴'} {CPU_LEVEL[k].label}</button>)}</div>
+            <p className="fine">{CPU_LEVEL[view.world.cpuLevel].text} Lässt sich auch während des Spiels ändern.</p>
           </div>
         )}
         {view.me && <InviteFriends id={id} worldName={view.world.name} />}

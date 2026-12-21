@@ -1,4 +1,4 @@
-import type { Building, CityKind, MissionType, Mode, Perk, Res, Ship, Stock, Troops, Unit } from './rules';
+import type { CpuLevel, Building, CityKind, MissionType, Mode, Perk, Res, Ship, Stock, Troops, Unit } from './rules';
 
 export interface MapTerritory {
   id: string; name: string; en: string; continent: string; center: [number, number];
@@ -77,6 +77,8 @@ export interface World {
   allianceLocked: boolean;
   /** Harbours placed at random when the world was made (every island gets at least one). */
   harboursSeeded?: boolean;
+  /** Strength of the computer opponents (missing: 'schwer', like before the setting existed). */
+  cpuLevel?: CpuLevel;
   log: LogEntry[];
   winner: { players: string[]; mission: MissionType; round: number } | null;
   nextId: number;

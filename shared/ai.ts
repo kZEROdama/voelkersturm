@@ -1,21 +1,21 @@
 // Computer opponents: one simple, readable plan per round. Uses only the normal orders, so the computer follows the same rules as people.
-import { BUILDINGS, MAX_ALLIANCE, MODE, RES, SHIPS, SOLDIERS_PER_TRANSPORT, STORAGE_CAP, UNITS, UNIT_COST, stageCost } from './rules';
+import { CPU_LEVEL, BUILDINGS, MAX_ALLIANCE, MODE, RES, SHIPS, SOLDIERS_PER_TRANSPORT, STORAGE_CAP, UNITS, UNIT_COST, stageCost } from './rules';
 import type { Stock, Troops, Unit } from './rules';
 import type { World } from './types';
 import { allianceAction, applyOrder, berths, berthsUsed, capacity, forecast, friendly, generalsFree, neighbours, ownedBy, seaRounds, total, trainLimit } from './engine';
 import type { GameMap } from './engine';
 
-/** Attack only when the own power is clearly higher than the defence. */
-const ATTACK_RATIO = 1.5;
-/** Soldiers that stay home: at least this many, more on a border with other players. */
+/** Soldiers that stay home: at least this many, more on a border with other players (share depends on the level). */
 const GARRISON_MIN = 10;
-const GARRISON_BORDER = 0.35;
 
 const canPay = (s: Stock, cost: Partial<Stock>, times = 1) => RES.every(k => s[k] >= (cost[k] || 0) * times);
 
 export function aiTurn(w: World, map: GameMap, pid: string) {
   const p = w.players[pid];
   if (!p || p.out || w.status !== 'running') return;
+  // strength: computers follow the world's setting, a person's realm on autopilot always plays well
+  const L = CPU_LEVEL[p.auto ? 'schwer' : w.cpuLevel ?? 'schwer'];
+  const ATTACK_RATIO = L.attackRatio, GARRISON_BORDER = L.garrisonBorder;
   const own = () => ownedBy(w, pid);
   const harbourAt = (id: string) => !!w.territories[id].buildings.hafen;
   const foreignNeighbours = (id: string) => neighbours(map, id, false).filter(n => !friendly(w, pid, w.territories[n].owner));
@@ -27,7 +27,7 @@ export function aiTurn(w: World, map: GameMap, pid: string) {
   if (p.mission === 'staedte') for (const id of own()) { const t = w.territories[id]; if (t.taken && !t.ruin && t.city === 'stadt') applyOrder(w, map, pid, { type: 'raze', at: id }); }
 
   // 2. Rathaus: next stage when the resources are there
-  if (p.capital && p.stage < 12 && !w.territories[p.capital].jobs.some(j => j.kind === 'stage') && canPay(p.stock, stageCost(p.stage + 1).cost)) {
+  if (p.capital && p.stage < 12 && !w.territories[p.capital].jobs.some(j => j.kind === 'stage') && canPay(p.stock, stageCost(p.stage + 1).cost, L.stageReserve)) {
     applyOrder(w, map, pid, { type: 'stage' });
   }
 
@@ -52,7 +52,7 @@ export function aiTurn(w: World, map: GameMap, pid: string) {
   // resource buildings: one per round, cities first (they harvest more), only with a good reserve
   {
     const next = mine.map(id => ({ id, lvl: (w.territories[id].buildings.werk || 0) + 1 }))
-      .filter(x => x.lvl <= BUILDINGS.werk.max && p.stage >= BUILDINGS.werk.stageFor!(x.lvl) && !w.territories[x.id].jobs.some(j => j.building === 'werk'))
+      .filter(x => x.lvl <= Math.min(L.werkMax, BUILDINGS.werk.max) && p.stage >= BUILDINGS.werk.stageFor!(x.lvl) && !w.territories[x.id].jobs.some(j => j.building === 'werk'))
       .sort((a, b) => a.lvl - b.lvl || (w.territories[b.id].city === 'dorf' ? 0 : 1) - (w.territories[a.id].city === 'dorf' ? 0 : 1))[0];
     if (next && canPay(p.stock, BUILDINGS.werk.cost(next.lvl), 3)) applyOrder(w, map, pid, { type: 'build', at: next.id, building: 'werk' });
   }
@@ -91,10 +91,12 @@ export function aiTurn(w: World, map: GameMap, pid: string) {
     }
     return options.sort((a, b) => b.score - a.score);
   };
+  let attacks = 0;
   for (const o of plan()) {
+    if (attacks >= L.maxAttacks) break;
     if (generalsFree(w, pid) < o.parts.length || targeted.has(o.to) || o.parts.some(x => used.has(x.from))) continue;
     for (const x of o.parts) if (applyOrder(w, map, pid, { type: 'move', from: x.from, to: o.to, troops: x.troops }).ok) used.add(x.from);
-    targeted.add(o.to);
+    targeted.add(o.to); attacks++;
   }
 
   // 4b. Bring soldiers from the interior towards the border
@@ -127,8 +129,8 @@ export function aiTurn(w: World, map: GameMap, pid: string) {
     if (p.stage >= SHIPS.trans.minStage && fleet < want && berthsUsed(t) < berths(t) && canPay(p.stock, SHIPS.trans.cost, landLocked ? 1 : 3)) applyOrder(w, map, pid, { type: 'ship', at: id, ship: 'trans' });
     if (p.stage >= SHIPS.war.minStage && (t.fleet?.war ?? 0) < 2 && berthsUsed(t) < berths(t) && canPay(p.stock, SHIPS.war.cost, 4)) applyOrder(w, map, pid, { type: 'ship', at: id, ship: 'war' });
   }
-  for (const from of ports) {
-    if (generalsFree(w, pid) <= 0 || used.has(from)) continue;
+  for (const from of L.sea ? ports : []) {
+    if (generalsFree(w, pid) <= 0 || used.has(from) || attacks >= L.maxAttacks) continue;
     const t = w.territories[from], trans = t.fleet?.trans ?? 0;
     const troops = sendable(from);
     if (!trans || !troops) continue;
@@ -144,7 +146,7 @@ export function aiTurn(w: World, map: GameMap, pid: string) {
       const score = ratio / rounds + missionBonus(w, map, pid, to);
       if (!best || score > best.score) best = { to, score };
     }
-    if (best && applyOrder(w, map, pid, { type: 'sail', from, to: best.to, troops: load, escort: Math.min(t.fleet?.war ?? 0, 2) }).ok) { used.add(from); targeted.add(best.to); }
+    if (best && applyOrder(w, map, pid, { type: 'sail', from, to: best.to, troops: load, escort: Math.min(t.fleet?.war ?? 0, 2) }).ok) { used.add(from); targeted.add(best.to); attacks++; }
   }
 
   // 4d. Alliances: accept an invitation, or found one with another computer before they are fixed
@@ -162,7 +164,7 @@ export function aiTurn(w: World, map: GameMap, pid: string) {
   const places = own().sort((a, b) => foreignNeighbours(b).length - foreignNeighbours(a).length || total(w.territories[b].troops) - total(w.territories[a].troops));
   for (const id of places) {
     const t = w.territories[id];
-    let room = Math.min(trainLimit(t) - total(t.training), capacity(w, id) - total(t.troops) - total(t.training));
+    let room = Math.floor(Math.min(trainLimit(t) - total(t.training), capacity(w, id) - total(t.troops) - total(t.training)) * L.recruitShare);
     if (room <= 0) continue;
     const mix: [Unit, number][] = p.stage >= 2 ? [['nah', 0.5], ['fern', 0.3], ['reit', 0.2]] : [['nah', 0.6], ['fern', 0.4]];
     for (const [unit, part] of mix) {

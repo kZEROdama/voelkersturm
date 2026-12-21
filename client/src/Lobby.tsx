@@ -4,8 +4,8 @@ import { api } from './api';
 import type { FriendsData, Me, WorldItem } from './api';
 import { Friends } from './Friends';
 import { Hero } from './Hero';
-import { MISSIONS, MODE } from '../../shared/rules';
-import type { MissionType, Mode } from '../../shared/rules';
+import { CPU_LEVEL, MISSIONS, MODE } from '../../shared/rules';
+import type { CpuLevel, MissionType, Mode } from '../../shared/rules';
 import { countdown } from './util';
 
 function MissionPicker({ value, onChange }: { value: MissionType; onChange: (m: MissionType) => void }) {
@@ -33,6 +33,7 @@ export function Lobby({ me, onOpen, onLogout }: { me: Me; onOpen: (id: number) =
   const [cities, setCities] = useState(3);
   const [joining, setJoining] = useState<{ id: number; name: string; status?: string } | null>(null);
   const [computers, setComputers] = useState(0);
+  const [cpuLevel, setCpuLevel] = useState<CpuLevel>('mittel');
   const [friends, setFriends] = useState<FriendsData | null>(null);
   const [busy, setBusy] = useState(false);
   const loadFriends = () => api<FriendsData>('GET', '/api/friends').then(setFriends).catch(() => {});
@@ -42,7 +43,7 @@ export function Lobby({ me, onOpen, onLogout }: { me: Me; onOpen: (id: number) =
   async function create(e: FormEvent<HTMLFormElement>) {
     e.preventDefault(); const f = new FormData(e.currentTarget); setBusy(true); setError('');
     try {
-      const r = await api<{ id: number }>('POST', '/api/worlds', { name: f.get('name'), realm: f.get('realm'), mode, mission, startCities: cities, computers, isPrivate: f.get('private') === 'on' });
+      const r = await api<{ id: number }>('POST', '/api/worlds', { name: f.get('name'), realm: f.get('realm'), mode, mission, startCities: cities, computers, cpuLevel, isPrivate: f.get('private') === 'on' });
       onOpen(r.id);
     } catch (err) { setError((err as Error).message); } finally { setBusy(false); }
   }
@@ -132,6 +133,8 @@ export function Lobby({ me, onOpen, onLogout }: { me: Me; onOpen: (id: number) =
               <p className="fine">Hauptstadt plus {cities - 1} {cities === 2 ? 'Stadt' : 'Städte'} in der Nähe.</p>
               <h3>Computergegner</h3>
               <div className="pills">{[0, 1, 2, 3, 4, 5, 6, 7, 8, 9].map(n => <button type="button" key={n} className={computers === n ? 'on' : ''} aria-pressed={computers === n} onClick={() => setComputers(n)}>{n === 0 ? 'Keine' : n}</button>)}</div>
+              {computers > 0 && <><div className="pills">{(Object.keys(CPU_LEVEL) as CpuLevel[]).map(k => <button type="button" key={k} className={cpuLevel === k ? 'on' : ''} aria-pressed={cpuLevel === k} onClick={() => setCpuLevel(k)}>{k === 'leicht' ? '🟢' : k === 'mittel' ? '🟡' : '🔴'} {CPU_LEVEL[k].label}</button>)}</div>
+              <p className="fine">{CPU_LEVEL[cpuLevel].text}</p></>}
               <p className="fine">{computers ? `${computers} Computer-${computers === 1 ? 'Reich spielt' : 'Reiche spielen'} mit, ihre Missionen werden zufällig verteilt. Im Warteraum kannst du Computer hinzufügen, entfernen oder ihre Mission selbst festlegen.` : 'Für ein Spiel allein gegen den Computer wähle hier mindestens 1. Freunde kannst du trotzdem dazu einladen.'}</p>
               <h3>Deine Mission</h3>
               <MissionPicker value={mission} onChange={setMission} />
