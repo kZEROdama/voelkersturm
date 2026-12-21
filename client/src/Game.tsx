@@ -6,7 +6,7 @@ import { MapView } from './MapView';
 import { TerritoryPanel } from './TerritoryPanel';
 import { Realm } from './Realm';
 import { Market } from './Market';
-import { CityStrip } from './CityStrip';
+import { CityActions, CityStrip } from './CityStrip';
 import { HarbourPanel } from './Harbour';
 import { KingDrop } from './KingDrop';
 import { AllianceChat, Chat } from './AllianceChat';
@@ -142,7 +142,7 @@ export function Game({ id, me, onBack }: { id: number; me: Me; onBack: () => voi
             <CityStrip view={view} selected={sel} onShow={show} send={send} />
           </div>
           <aside>{harbour && sel === harbour && !moveFrom && view.territories[harbour]?.owner === view.me?.id && view.territories[harbour].buildings.hafen ? <div className="panel"><div className="row-between"><h2 className="serif">⚓ {MAP[harbour].name}</h2><button className="link" onClick={() => setHarbour(null)}>Zum Gebiet</button></div><HarbourPanel view={view} id={harbour} send={send} /></div>
-            : sel ? <TerritoryPanel key={sel + (moveFrom ?? '')} view={view} id={sel} send={send} moveFrom={moveFrom} setMoveFrom={f => { setMoveFrom(f); }} /> : <div className="panel"><p className="fine">Klicke ein Gebiet auf der Karte an.</p>{my?.capital && <button className="btn-gold" onClick={() => show(my.capital!)}>Zu meiner Hauptstadt</button>}</div>}</aside>
+            : sel ? <>{!moveFrom && <CityActions view={view} id={sel} send={send} />}<TerritoryPanel key={sel + (moveFrom ?? '')} view={view} id={sel} send={send} moveFrom={moveFrom} setMoveFrom={f => { setMoveFrom(f); }} /></> : <div className="panel"><p className="fine">Klicke ein Gebiet auf der Karte an.</p>{my?.capital && <button className="btn-gold" onClick={() => show(my.capital!)}>Zu meiner Hauptstadt</button>}</div>}</aside>
         </div>
       )}
       {tab === 'reich' && <Realm view={view} send={send} post={post} onShow={show} />}

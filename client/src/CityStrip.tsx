@@ -56,6 +56,21 @@ export function CityStrip({ view, selected, onShow, send }: { view: View; select
   );
 }
 
+/** The selected own territory, shown at the top right next to the map: build and train without scrolling down. */
+export function CityActions({ view, id, send }: { view: View; id: string; send: (o: Order) => Promise<boolean> }) {
+  const t = view.territories[id], m = MAP[id];
+  if (!view.me || !t || t.owner !== view.me.id) return null;
+  const n = t.troops ? UNITS.reduce((s, u) => s + t.troops![u], 0) : 0;
+  return (
+    <div className="panel cityactions">
+      <div className="row-between"><h3>{t.city === 'hauptstadt' ? '👑' : t.city === 'stadt' ? '🏰' : '🏠'} {m.name} · Bauen & Ausbilden</h3><span className="fine" style={{ whiteSpace: 'nowrap' }}>⚔️ {fmt(n)} / {fmt(t.capacity)}</span></div>
+      {t.jobs.length > 0 && <p className="fine cc-jobs">🔨 {t.jobs.map(j => (j.kind === 'stage' ? `Rathaus ${ROMAN[j.level - 1]}` : j.kind === 'ship' ? 'Schiff' : (j.building === 'werk' ? RES_BUILDING[m.res] : BUILDINGS[j.building!].label) + (BUILDINGS[j.building!]?.max > 1 ? ' ' + ROMAN[j.level - 1] : '')) + ` (${j.left} R)`).join(', ')}</p>}
+      <QuickBuild view={view} id={id} t={t} send={send} />
+      <Recruit key={id} view={view} id={id} t={t} send={send} />
+    </div>
+  );
+}
+
 /** Train troops right from the city card: unit, number, Max and go. */
 function Recruit({ view, id, t, send }: { view: View; id: string; t: TerritoryView; send: (o: Order) => Promise<boolean> }) {
   const me = view.me!;

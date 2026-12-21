@@ -330,3 +330,6 @@ a.btn-brown { display: inline-flex; align-items: center; text-decoration: none; 
 .wonderrow small { display: block; opacity: 0.75; font-size: 12px; }
 .wonderrow.lit { border-color: #f3c74a; box-shadow: 0 0 12px rgba(243, 199, 74, 0.45); }
 .wonderrow.lit .wi { opacity: 1; filter: drop-shadow(0 0 4px #ffe48a); }
+.mapgrid > aside { display: grid; gap: 12px; align-content: start; }
+.cityactions h3 { margin: 0; font-size: 15px; }
+.cityactions .cc-build, .cityactions .cc-recruit { margin-top: 10px; }
