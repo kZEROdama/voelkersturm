@@ -31,7 +31,10 @@ export function Game({ id, me, onBack }: { id: number; me: Me; onBack: () => voi
   const show = (tid: string) => { setSel(tid); setTab('karte'); setFocus(f => ({ id: tid, n: (f?.n ?? 0) + 1 })); };
   const [chatOpen, setChatOpen] = useState(false);
   const [inviteOpen, setInviteOpen] = useState(false);
-  const [numbers, setNumbers] = useState(true);
+  const [numbers, setNumbersRaw] = useState(() => localStorage.getItem('vs-map-numbers') !== '0');
+  const [troopsOn, setTroopsRaw] = useState(() => localStorage.getItem('vs-map-troops') !== '0');
+  const setNumbers = (on: boolean) => { setNumbersRaw(on); localStorage.setItem('vs-map-numbers', on ? '1' : '0'); };
+  const setTroopsOn = (on: boolean) => { setTroopsRaw(on); localStorage.setItem('vs-map-troops', on ? '1' : '0'); };
   const [now, setNow] = useState(Date.now());
   const skew = useRef(0);
 
@@ -103,13 +106,14 @@ export function Game({ id, me, onBack }: { id: number; me: Me; onBack: () => voi
           <div>
             <div className="maptools">
               <label className="check dark"><input type="checkbox" checked={numbers} onChange={e => setNumbers(e.target.checked)} /> Losnummern</label>
+              <label className="check dark"><input type="checkbox" checked={troopsOn} onChange={e => setTroopsOn(e.target.checked)} /> Truppen</label>
               {numbers && <span className="reslegend" title="Das Symbol an der Losnummer zeigt die Spezialität des Gebiets">{RES.map(k => <span key={k}>{RES_ICON[k]} {RES_LABEL[k]}</span>)}</span>}
               {sailFrom && <span className="hint">Seetransport: Klicke eine Küste als Ziel an. <button className="link" onClick={stopSail}>Abbrechen</button></span>}
               {moveFrom && <span className="hint">Ziel wählen: Klicke ein Nachbargebiet von {MAP[moveFrom].name}. <button className="link" onClick={() => setMoveFrom(null)}>Abbrechen</button></span>}
               {!moveFrom && !sailFrom && <span className="fine">Ziehen dreht die Weltkugel, Mausrad oder Doppelklick zoomt. Je näher du zoomst, desto grösser werden Städte, Truppen und Losnummern. Das Symbol an der Losnummer zeigt die Spezialität.</span>}
             </div>
             <div className="mapbox">
-              <MapView view={view} selected={sailTo ?? sel} onSelect={select} moveFrom={moveFrom} sailFrom={sailFrom} showNumbers={numbers} focus={focus} />
+              <MapView view={view} selected={sailTo ?? sel} onSelect={select} moveFrom={moveFrom} sailFrom={sailFrom} showNumbers={numbers} showTroops={troopsOn} focus={focus} />
               <div className="mapside">
                 <div className="mapcard">
                   <button className="mapcard-head" onClick={() => setRankOpen(o => !o)} aria-expanded={rankOpen}><span>Rangliste · Anteil der Welt</span><span>{rankOpen ? '▾' : '▴'}</span></button>

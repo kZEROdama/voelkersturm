@@ -17,7 +17,7 @@ const clampZ = (z: number) => Math.max(ZMIN, Math.min(ZMAX, z));
 /** 0 … 100: how far we zoomed in, on a log scale */
 const zoomPct = (z: number) => Math.max(0, Math.min(100, Math.log(z / ZMIN) / Math.log(17.5) * 100));
 
-export function MapView({ view, selected, onSelect, moveFrom, sailFrom, showNumbers, focus }: { view: View; selected: string | null; onSelect: (id: string) => void; moveFrom: string | null; sailFrom?: string | null; showNumbers: boolean; focus?: { id: string; n: number } | null }) {
+export function MapView({ view, selected, onSelect, moveFrom, sailFrom, showNumbers, showTroops = true, focus }: { view: View; selected: string | null; onSelect: (id: string) => void; moveFrom: string | null; sailFrom?: string | null; showNumbers: boolean; showTroops?: boolean; focus?: { id: string; n: number } | null }) {
   const [geo, setGeo] = useState<Geo | null>(null);
   const [cam, setCam] = useState({ lon: 10, lat: 30, z: 1 });
   const drag = useRef<{ x: number; y: number; lon: number; lat: number; moved: boolean } | null>(null);
@@ -153,7 +153,7 @@ export function MapView({ view, selected, onSelect, moveFrom, sailFrom, showNumb
               <text y={3 * u} fontSize={8.6 * u} textAnchor="middle" fill={tv.number === 6 || tv.number === 8 ? '#b3261e' : '#2a1d10'} fontWeight="700">{tv.number}</text>
               <g transform={`translate(${12 * u} ${-2 * u})`}><circle r={6 * u} fill="#0f1720" stroke="#f3e3bf" strokeWidth={0.8 * u} /><text y={2.6 * u} fontSize={7 * u} textAnchor="middle">{RES_ICON[m.res]}</text></g>
             </g>}
-            {detail && troops !== null && (big || pct >= 55) && <g transform={`translate(0 ${(showNum ? 18 : 10) * u})`}>
+            {showTroops && detail && troops !== null && (big || pct >= 55) && <g transform={`translate(0 ${(showNum ? 18 : 10) * u})`}>
               <rect x={-(tlabel.length * 3.4 + 13) * u} y={-7.5 * u} width={(tlabel.length * 6.8 + 26) * u} height={15 * u} rx={7.5 * u} fill="#f3e3bf" stroke={tv.owner ? color[tv.owner] : '#5a6878'} strokeWidth={2 * u} />
               <text x={-(tlabel.length * 3.4 + 4) * u} y={3.6 * u} fontSize={9 * u} textAnchor="middle">⚔️</text>
               <text x={5 * u} y={3.6 * u} fontSize={10 * u} textAnchor="middle" fill="#2a1d10" fontWeight="700">{tlabel}</text>
