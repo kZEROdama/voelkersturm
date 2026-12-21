@@ -129,3 +129,13 @@ export const CONTINENTS: Record<string, string> = { europa: 'Europa', asien: 'As
 
 export const PLAYER_COLORS = ['#4fd1c1', '#e07a3f', '#a5596f', '#5b7fb0', '#6f9a5c', '#b8875a', '#8a73b5', '#b06aa8', '#8fa7e8', '#2b8f98'];
 export const RETREAT_OPTIONS = [0, 30, 50, 70];
+
+// ---------- marketplace (player trade, free, goods held in escrow) ----------
+/** Reference prices in gold, used until real trades set the price. */
+export const MARKET_PX: Record<Res, number> = { holz: 1.1, stein: 1.05, eisen: 1.5, getreide: 0.9, nahrung: 1, pferde: 4.3, gold: 1 };
+export const MARKET_SLOTS = 5;                 // open offers per player
+export const MARKET_DURATIONS = [1, 4, 8];     // rounds
+export const MARKET_BAND: [number, number] = [0.25, 4]; // allowed price vs. course
+export const MARKET_AVG_ROUNDS = 4;
+/** Deal value 1..10 for the buyer: 10 = fair to the course, less the further off. ratio = what the buyer pays / what he gets (in gold). */
+export const dealScore = (ratio: number) => Math.max(1, Math.min(10, 10 - Math.round(Math.abs(ratio - 1) * 20)));

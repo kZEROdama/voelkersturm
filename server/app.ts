@@ -7,6 +7,7 @@ import path from 'node:path';
 import { MAP } from '../shared/map';
 import { addComputer, addPlayer, allianceAction, applyOrder, cancelArmy, createWorld, leaveWorld, removeComputer, startWorld, tick } from '../shared/engine';
 import { viewFor } from '../shared/view';
+import { marketAction } from '../shared/market';
 import { MISSIONS, MODE, RETREAT_OPTIONS } from '../shared/rules';
 import type { MissionType, Mode } from '../shared/rules';
 import type { Order, World } from '../shared/types';
@@ -118,7 +119,7 @@ export function createApp(store: Store, opts: { secureCookies?: boolean; cronKey
     for (const r of rows) if (r.data.status === 'running' && tick(r.data, MAP, Date.now())) await store.saveWorld(r.data);
     return rows.map(r => {
       const me = playerOf(r.data, u.id);
-      return { id: r.id, name: r.data.name, mode: r.data.mode, status: r.data.status, round: r.data.round, roundEndsAt: r.data.roundEndsAt, players: Object.values(r.data.players).map(p => p.realm), creator: r.creator === u.id, canDelete: r.creator === u.id && othersPlaying(r.data, u.id) === 0, isPrivate: r.isPrivate, startCities: r.data.startCities, me: me ? { realm: me.realm, out: me.out, territories: Object.values(r.data.territories).filter(t => t.owner === me.id).length } : null };
+      return { id: r.id, name: r.data.name, mode: r.data.mode, status: r.data.status, round: r.data.round, roundEndsAt: r.data.roundEndsAt, players: Object.values(r.data.players).map(p => p.realm), creator: r.creator === u.id, canDelete: r.creator === u.id, others: othersPlaying(r.data, u.id), isPrivate: r.isPrivate, startCities: r.data.startCities, me: me ? { realm: me.realm, out: me.out, territories: Object.values(r.data.territories).filter(t => t.owner === me.id).length } : null };
     });
   }));
   app.post('/api/worlds', wrap(async req => {
@@ -187,6 +188,8 @@ export function createApp(store: Store, opts: { secureCookies?: boolean; cronKey
   app.post('/api/worlds/:id/cancel', wrap(req => act(req, (w, pid) => cancelArmy(w, pid, String(req.body?.army ?? '')))));
   app.post('/api/worlds/:id/ready', wrap(req => act(req, (w, pid) => { w.players[pid].ready = !!req.body?.ready; return { ok: true, text: w.players[pid].ready ? 'Bereit. Die Runde endet, sobald alle bereit sind.' : 'Nicht mehr bereit.' }; })));
   app.post('/api/worlds/:id/retreat', wrap(req => act(req, (w, pid) => { const v = Number(req.body?.value); if (!RETREAT_OPTIONS.includes(v)) return { ok: false, error: 'Ungültiger Wert.' }; w.players[pid].retreat = v; return { ok: true, text: v ? `Rückzug ab ${v} % Verlust.` : 'Kein automatischer Rückzug.' }; })));
+  app.post('/api/worlds/:id/market', wrap(req => act(req, (w, pid) => marketAction(w, pid, req.body ?? {}))));
+  app.post('/api/worlds/:id/surrender', wrap(req => act(req, (w, pid) => w.status !== 'running' ? { ok: false, error: 'Aufgeben geht nur, solange die Welt läuft.' } : w.players[pid].out ? { ok: false, error: 'Dein Reich ist schon ausgeschieden.' } : { ...leaveWorld(w, MAP, pid), text: 'Du hast aufgegeben. Dein Land wird neutral, du kannst weiter zuschauen.' })));
   app.post('/api/worlds/:id/alliance', wrap(req => act(req, (w, pid) => allianceAction(w, pid, req.body))));
 
   // ---------- computer opponents (before the start, by the founder) ----------
@@ -270,7 +273,6 @@ export function createApp(store: Store, opts: { secureCookies?: boolean; cronKey
     return withWorld(id, async () => {
       const row = await store.loadWorld(id); if (!row) throw new HttpError(404, 'Diese Welt gibt es nicht.');
       if (row.creator !== u.id) throw new HttpError(403, 'Löschen kann nur, wer die Welt gegründet hat.');
-      if (othersPlaying(row.data, u.id) > 0) throw bad('In dieser Welt spielen noch andere mit. Du kannst sie verlassen, aber nicht löschen.');
       await store.deleteWorld(id);
       return { ok: true, text: `Die Welt «${row.data.name}» ist gelöscht.` };
     });

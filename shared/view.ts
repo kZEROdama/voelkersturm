@@ -3,7 +3,10 @@ import { citiesOf, generalsFree, missionProgress, ownedBy, total, trainLimit, ca
 import type { GameMap } from './engine';
 import { MODE, generals } from './rules';
 import type { Building, CityKind, MissionType, Mode, Stock, Troops } from './rules';
-import type { Cart, Fleet, Job, LogEntry, Voyage, World } from './types';
+import type { Cart, Fleet, Job, LogEntry, Offer, Trade, Voyage, World } from './types';
+import { canSee, marketPrices } from './market';
+import type { Price } from './market';
+import type { Res } from './rules';
 
 export interface TerritoryView {
   owner: string | null; city: CityKind; ruin: boolean; number: number; visible: boolean;
@@ -22,6 +25,7 @@ export interface WorldView {
   log: LogEntry[];
   carts: Cart[];        // own carts and carts coming to me
   voyages: Voyage[];    // own empty ships on the way home
+  market: { offers: Offer[]; prices: Record<Res, Price>; trades: Trade[] };
 }
 
 export function viewFor(w: World, map: GameMap, pid: string | null): WorldView {
@@ -55,6 +59,7 @@ export function viewFor(w: World, map: GameMap, pid: string | null): WorldView {
     alliances: Object.values(w.alliances),
     territories, armies, log,
     carts: (w.carts ?? []).filter(c => c.from === pid || c.to === pid),
-    voyages: (w.voyages ?? []).filter(v => v.owner === pid)
+    voyages: (w.voyages ?? []).filter(v => v.owner === pid),
+    market: { offers: pid ? (w.offers ?? []).filter(o => canSee(w, pid, o)) : [], prices: marketPrices(w), trades: (w.trades ?? []).slice(-10) }
   };
 }

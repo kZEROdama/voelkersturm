@@ -76,4 +76,10 @@ export interface World {
   nextId: number;
   voyages?: Voyage[];          // empty ships on the way home
   carts?: Cart[];              // trade carts on the road
+  offers?: Offer[];            // marketplace, goods of the seller in escrow
+  trades?: Trade[];            // completed market trades (last 60)
 }
+
+/** vis: 'all', 'ally:<alliance id>' or a player id */
+export interface Offer { id: string; owner: string; give: Res; gn: number; want: Res; wn: number; vis: string; left: number; round: number }
+export interface Trade { round: number; give: Res; gn: number; want: Res; wn: number }

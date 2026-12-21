@@ -1,0 +1,140 @@
+import { useState } from 'react';
+import type { View } from './api';
+import { MARKET_BAND, MARKET_DURATIONS, MARKET_SLOTS, RES, RES_ICON, RES_LABEL, dealScore } from '../../shared/rules';
+import type { Res } from '../../shared/rules';
+import { fmt } from './util';
+
+const px = (n: number) => n.toFixed(2).replace('.', ',');
+const scoreColor = (s: number) => s >= 8 ? '#6fcf7f' : s >= 4 ? '#e8a33d' : '#e05a4f';
+
+function Dots({ score }: { score: number }) {
+  return <span className="dots" role="img" aria-label={`Deal-Wert ${score} von 10`}>{Array.from({ length: 10 }, (_, i) => <i key={i} style={i < score ? { background: scoreColor(score) } : undefined} />)}</span>;
+}
+
+function Spark({ h }: { h: number[] }) {
+  const lo = Math.min(...h), hi = Math.max(...h), span = hi - lo || 1;
+  const pts = h.length < 2 ? '0,20 200,20' : h.map((v, i) => `${(i * 200 / (h.length - 1)).toFixed(1)},${(36 - (v - lo) / span * 32).toFixed(1)}`).join(' ');
+  return <svg viewBox="0 0 200 40" className="spark" aria-hidden="true"><polyline points={pts} fill="none" stroke="#d4a84b" strokeWidth="2" vectorEffect="non-scaling-stroke" /></svg>;
+}
+
+export function Market({ view, post }: { view: View; post: (url: string, body?: unknown) => Promise<boolean> }) {
+  const me = view.me;
+  const { offers, prices, trades } = view.market;
+  const name = (pid: string) => view.players.find(p => p.id === pid)?.realm ?? '?';
+  const running = view.world.status === 'running' && me && !me.out;
+  const [give, setGive] = useState<Res>('holz');
+  const [want, setWant] = useState<Res>('gold');
+  const [gn, setGn] = useState(500);
+  const [wn, setWn] = useState<number | null>(null);
+  const [vis, setVis] = useState('all');
+  const [rounds, setRounds] = useState(4);
+
+  const fair = Math.max(1, Math.round(gn * prices[give].course / prices[want].course));
+  const wantN = wn ?? fair;
+  const ratio = (wantN * prices[want].course) / Math.max(1, gn * prices[give].course);
+  const score = dealScore(ratio);
+  const inBand = ratio >= MARKET_BAND[0] && ratio <= MARKET_BAND[1];
+  const verdict = Math.abs(ratio - 1) <= 0.02 ? 'Fair zum Kurs, wird schnell angenommen.' : ratio > 1 ? `${Math.round((ratio - 1) * 100)} % über dem Kurs: gut für dich, aber wer nimmt es an?` : `${Math.round((1 - ratio) * 100)} % unter dem Kurs: ein Schnäppchen für andere.`;
+  const mineCount = offers.filter(o => o.owner === me?.id).length;
+  const others = view.players.filter(p => !p.out && p.id !== me?.id);
+  const visLabel = (v: string) => v === 'all' ? 'Öffentlich' : v.startsWith('ally:') ? 'Allianz' : v === me?.id ? 'Nur für dich' : `Privat an ${name(v)}`;
+
+  const publish = async () => { if (await post('market', { type: 'offer', give, gn, want, wn: wantN, vis, rounds })) setWn(null); };
+
+  return (
+    <div className="realm market">
+      <section className="panel">
+        <h2 className="serif">Globaler Marktplatz</h2>
+        <p className="fine">Ein Marktplatz pro Welt · Spielerhandel kostenlos · die Ware liegt bis zum Abschluss in Treuhand, beide Seiten oder keine.</p>
+        <div className="ticker">
+          {RES.filter(r => r !== 'gold').map(r => {
+            const p = prices[r];
+            return (
+              <button key={r} className={'tick' + (r === give ? ' on' : '')} onClick={() => { setGive(r); if (want === r) setWant('gold'); setWn(null); }}>
+                <span className="tickhead"><b>{RES_ICON[r]} {RES_LABEL[r]}</b><span className={'trend ' + p.trend}>{p.trend === 'up' ? '▲ steigt' : p.trend === 'down' ? '▼ sinkt' : '■ stabil'}</span></span>
+                <Spark h={p.history} />
+                <span className="tickrow"><span>Letzter Preis</span><b>{px(p.last)}</b></span>
+                <span className="tickrow"><span>Ø 4 Runden</span><b>{px(p.avg)}</b></span>
+                <span className="tickrow"><span>Kurs</span><b>{px(p.course)}</b></span>
+              </button>
+            );
+          })}
+        </div>
+        <p className="fine">Preise in Gold pro Einheit. Ohne Handel gilt der Grundpreis, danach bewegt sich der Kurs mit den Abschlüssen.</p>
+      </section>
+
+      <section className="panel">
+        <h2 className="serif">Offene Angebote</h2>
+        {offers.length === 0 ? <p className="fine">Gerade gibt es keine Angebote. Mach das erste!</p> : (
+          <div className="tablewrap">
+            <table className="table">
+              <thead><tr><th>Anbieter</th><th>Bietet</th><th>Verlangt</th><th>Kurs</th><th>Deal-Wert für dich</th><th>Läuft noch</th><th></th></tr></thead>
+              <tbody>
+                {offers.map(o => {
+                  const own = o.owner === me?.id;
+                  const r = (o.wn * prices[o.want].course) / (o.gn * prices[o.give].course), s = dealScore(r), pc = Math.round(Math.abs(r - 1) * 100);
+                  const note = pc <= 2 ? 'fair zum Kurs' : r < 1 ? `${pc} % günstiger als Kurs` : `${pc} % teurer als Kurs`;
+                  const enough = me ? me.stock[o.want] >= o.wn : false;
+                  return (
+                    <tr key={o.id} className={own ? 'mine' : ''}>
+                      <td><b>{own ? 'Du' : name(o.owner)}</b><br /><span className="fine">{visLabel(o.vis)}</span></td>
+                      <td>{RES_ICON[o.give]} {fmt(o.gn)} {RES_LABEL[o.give]}</td>
+                      <td>{RES_ICON[o.want]} {fmt(o.wn)} {RES_LABEL[o.want]}</td>
+                      <td className="fine">{px(o.wn / o.gn)} {RES_LABEL[o.want]}/{RES_LABEL[o.give]}</td>
+                      <td>{own ? <span className="fine">–</span> : <><Dots score={s} /> <b>{s}</b> <span className="fine">{note}</span></>}</td>
+                      <td>{o.left} {o.left === 1 ? 'Runde' : 'Runden'}</td>
+                      <td>{running && (own
+                        ? <button className="btn-ghost-dark" onClick={() => post('market', { type: 'cancel', id: o.id })}>Zurückziehen</button>
+                        : <button className="btn-gold" disabled={!enough} title={enough ? '' : `Dir fehlen ${RES_LABEL[o.want]}`} onClick={() => post('market', { type: 'accept', id: o.id })}>Annehmen</button>)}</td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
+        {trades.length > 0 && <>
+          <h3>Letzte Abschlüsse</h3>
+          <ul className="fine">{[...trades].reverse().slice(0, 5).map((t, i) => <li key={i}>Runde {t.round}: {fmt(t.gn)} {RES_LABEL[t.give]} gegen {fmt(t.wn)} {RES_LABEL[t.want]}</li>)}</ul>
+        </>}
+      </section>
+
+      {running && me && (
+        <section className="panel">
+          <h2 className="serif">Angebot erstellen</h2>
+          <p className="fine">Kostenlos · {mineCount} von {MARKET_SLOTS} Angebotsplätzen belegt</p>
+          <div className="offerform">
+            <label>Ich biete
+              <span className="recruit"><input type="number" min={1} max={me.stock[give]} value={gn} onChange={e => { setGn(Math.max(0, Math.floor(Number(e.target.value)))); setWn(null); }} />
+                <select value={give} onChange={e => { const r = e.target.value as Res; setGive(r); if (r === want) setWant(r === 'gold' ? 'holz' : 'gold'); setWn(null); }}>{RES.map(r => <option key={r} value={r}>{RES_LABEL[r]}</option>)}</select></span>
+              <span className="fine">Im Lager: {fmt(me.stock[give])}</span>
+            </label>
+            <label>Ich verlange
+              <span className="recruit"><input type="number" min={1} value={wantN} onChange={e => setWn(Math.max(0, Math.floor(Number(e.target.value))))} />
+                <select value={want} onChange={e => { setWant(e.target.value as Res); setWn(null); }}>{RES.filter(r => r !== give).map(r => <option key={r} value={r}>{RES_LABEL[r]}</option>)}</select></span>
+              <span className="fine">Fairer Gegenwert zum Kurs: {fmt(fair)} {RES_LABEL[want]} {wn !== null && wn !== fair && <button className="link" onClick={() => setWn(null)}>Auf Kurs setzen</button>}</span>
+            </label>
+          </div>
+          <div className="dealbox">
+            <span>Deal-Wert für Käufer <Dots score={score} /> <b style={{ color: scoreColor(score) }}>{score}/10</b></span>
+            <span className="fine">{inBand ? verdict : 'Ausserhalb des Preisbands (0,25× bis 4× des Kurses), so geht es nicht.'}</span>
+          </div>
+          <div className="offerform">
+            <label>Sichtbar für
+              <select value={vis} onChange={e => setVis(e.target.value)}>
+                <option value="all">Alle Spieler der Welt</option>
+                {me.alliance && <option value="ally">Nur meine Allianz</option>}
+                {others.map(p => <option key={p.id} value={p.id}>Nur {p.realm}{p.cpu ? ' 🤖' : ''}</option>)}
+              </select>
+            </label>
+            <label>Laufzeit
+              <select value={rounds} onChange={e => setRounds(Number(e.target.value))}>{MARKET_DURATIONS.map(d => <option key={d} value={d}>{d} {d === 1 ? 'Runde' : 'Runden'}</option>)}</select>
+            </label>
+          </div>
+          <button className="btn-gold" disabled={!inBand || gn < 1 || gn > me.stock[give] || wantN < 1 || mineCount >= MARKET_SLOTS} onClick={publish}>Angebot veröffentlichen</button>
+          <p className="fine">{fmt(gn)} {RES_LABEL[give]} gehen sofort in Treuhand. Läuft das Angebot ab oder ziehst du es zurück, bekommst du alles zurück.</p>
+        </section>
+      )}
+    </div>
+  );
+}

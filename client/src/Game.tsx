@@ -5,6 +5,7 @@ import type { FriendsData, Me, View } from './api';
 import { MapView } from './MapView';
 import { TerritoryPanel } from './TerritoryPanel';
 import { Realm } from './Realm';
+import { Market } from './Market';
 import { AllianceChat, Chat } from './AllianceChat';
 import { SailDialog } from './Harbour';
 import { MAP } from '../../shared/map';
@@ -13,7 +14,7 @@ import type { MissionType } from '../../shared/rules';
 import type { Order } from '../../shared/types';
 import { clock, countdown, fmt } from './util';
 
-type Tab = 'karte' | 'reich' | 'allianz' | 'chronik' | 'rangliste';
+type Tab = 'karte' | 'reich' | 'markt' | 'allianz' | 'chronik' | 'rangliste';
 
 export function Game({ id, me, onBack }: { id: number; me: Me; onBack: () => void }) {
   const [view, setView] = useState<View | null>(null);
@@ -48,6 +49,12 @@ export function Game({ id, me, onBack }: { id: number; me: Me; onBack: () => voi
     catch (e) { setToast({ text: (e as Error).message, bad: true }); return false; }
   };
   const send = (o: Order) => post('order', o);
+  const surrender = () => { if (confirm('Wirklich aufgeben? Dein Land wird neutral und du scheidest aus. Du kannst danach weiter zuschauen. Das lässt sich nicht rückgängig machen.')) post('surrender'); };
+  const removeWorld = async () => {
+    const others = view ? view.players.filter(p => !p.cpu && !p.out && p.id !== view.me?.id).length : 0;
+    if (!confirm(`Diese Welt endgültig löschen?${others && view?.world.status === 'running' ? ` ${others === 1 ? 'Ein Mitspieler spielt' : `${others} Mitspieler spielen`} noch, das Spiel endet dann für alle.` : ''} Das lässt sich nicht rückgängig machen.`)) return;
+    try { await api('POST', `/api/worlds/${id}/delete`); onBack(); } catch (e) { setToast({ text: (e as Error).message, bad: true }); }
+  };
 
   if (error && !view) return <div className="loading"><p>{error}</p><button className="btn-gold" onClick={onBack}>Zurück</button></div>;
   if (!view) return <div className="loading">Lade Welt …</div>;
@@ -81,7 +88,10 @@ export function Game({ id, me, onBack }: { id: number; me: Me; onBack: () => voi
       {w.status === 'ended' && w.winner && <div className="banner">🏆 Spielende in Runde {w.winner.round}: {w.winner.players.map(p => view.players.find(x => x.id === p)?.realm).join(', ')} {w.winner.players.length > 1 ? 'gewinnen' : 'gewinnt'} mit der Mission «{MISSIONS[w.winner.mission].title}».</div>}
       {my?.out && <div className="banner bad">Dein Reich ist ausgeschieden ({my && view.players.find(p => p.id === my.id)?.outReason}). Du kannst weiter zuschauen.</div>}
       <nav className="tabs">
-        {([['karte', 'Weltkarte'], ['reich', 'Mein Reich'], ['allianz', 'Allianz & Chat'], ['chronik', 'Chronik'], ['rangliste', 'Rangliste']] as [Tab, string][]).map(([k, l]) => <button key={k} className={tab === k ? 'on' : ''} onClick={() => setTab(k)}>{l}</button>)}
+        {([['karte', 'Weltkarte'], ['reich', 'Mein Reich'], ['markt', 'Marktplatz'], ['allianz', 'Allianz & Chat'], ['chronik', 'Chronik'], ['rangliste', 'Rangliste']] as [Tab, string][]).map(([k, l]) => <button key={k} className={tab === k ? 'on' : ''} onClick={() => setTab(k)}>{l}</button>)}
+        <span className="spacer" />
+        {my && w.status === 'running' && !my.out && <button className="tabaction" onClick={surrender}>⚑ Aufgeben</button>}
+        {view.creator && <button className="tabaction danger" onClick={removeWorld}>Welt löschen</button>}
       </nav>
       {tab === 'karte' && (
         <div className="mapgrid">
@@ -115,6 +125,7 @@ export function Game({ id, me, onBack }: { id: number; me: Me; onBack: () => voi
         </div>
       )}
       {tab === 'reich' && <Realm view={view} send={send} post={post} onShow={show} />}
+      {tab === 'markt' && <Market view={view} post={post} />}
       {tab === 'allianz' && <AllianceChat view={view} worldId={id} post={post} />}
       {tab === 'chronik' && (
         <div className="panel wide">

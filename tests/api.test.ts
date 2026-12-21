@@ -116,8 +116,12 @@ describe.each(stores)('api with %s store', (_name, make) => {
     await b('POST', `/api/worlds/${id}/join`, { realm: 'Nordwind', mission: 'land' });
     await a('POST', `/api/worlds/${id}/start`);
     let list = (await a('GET', '/api/worlds')).body.find((w: { id: number }) => w.id === id);
-    expect(list.canDelete).toBe(false);
-    expect((await a('POST', `/api/worlds/${id}/delete`)).status).toBe(400);
+    expect(list.canDelete).toBe(true);
+    expect(list.others).toBe(1);
+    // giving up inside the world: Beat stays as a spectator
+    expect((await b('POST', `/api/worlds/${id}/surrender`)).status).toBe(200);
+    expect((await b('POST', `/api/worlds/${id}/surrender`)).status).toBe(400);
+    expect((await b('GET', `/api/worlds/${id}`)).body.me.out).toBe(true);
     expect((await b('POST', `/api/worlds/${id}/leave`)).status).toBe(200);
     expect((await b('GET', '/api/worlds')).body.some((w: { id: number }) => w.id === id)).toBe(false);
     const v = (await a('GET', `/api/worlds/${id}`)).body;

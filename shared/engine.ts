@@ -9,6 +9,7 @@ import {
 import type { Building, MissionType, Mode, Res, Stock, Troops, Unit } from './rules';
 import type { Alliance, Army, Fleet, LogEntry, MapTerritory, Order, Player, Territory, World } from './types';
 import { aiTurn } from './ai';
+import { aiMarket, marketTick } from './market';
 
 export type GameMap = Record<string, MapTerritory>;
 export const noTroops = (): Troops => ({ nah: 0, fern: 0, reit: 0, bel: 0 });
@@ -104,7 +105,7 @@ export function leaveWorld(w: World, map: GameMap, pid: string): Result {
   return { ok: true, text: 'Du hast die Welt verlassen.' };
 }
 const runComputers = (w: World, map: GameMap) => {
-  for (const p of Object.values(w.players)) if (!p.out && (p.cpu || p.auto)) { aiTurn(w, map, p.id); p.ready = true; }
+  for (const p of Object.values(w.players)) if (!p.out && (p.cpu || p.auto)) { aiMarket(w, p.id); aiTurn(w, map, p.id); p.ready = true; }
 };
 
 /** Places every player with a capital and (startCities-1) cities, with distance between players. */
@@ -516,6 +517,7 @@ export function resolveRound(w: World, map: GameMap, now: number) {
     log({ kind: 'allianz', text: `Handelskarren: ${w.players[c.from].realm} liefert ${fmt(n)} ${RES_LABEL[c.res]} an ${to.realm}.`, who: [c.from, c.to] });
   }
   if (w.carts) w.carts = w.carts.filter(c => c.left > 0);
+  marketTick(w, log);
 
   // 5. alliances lock, inactivity, missions
   if (!w.allianceLocked && round >= MODE[w.mode].allianceLockRound) lockAlliances(w, log);

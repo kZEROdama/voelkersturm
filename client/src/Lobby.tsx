@@ -54,7 +54,7 @@ export function Lobby({ me, onOpen, onLogout }: { me: Me; onOpen: (id: number) =
 
   async function remove(w: WorldItem, how: 'leave' | 'delete') {
     const q = how === 'delete'
-      ? `Die Welt «${w.name}» endgültig löschen? Das lässt sich nicht rückgängig machen.`
+      ? `Die Welt «${w.name}» endgültig löschen?${w.others ? ` ${w.others === 1 ? 'Ein weiterer Mitspieler spielt' : `${w.others} weitere Mitspieler spielen`} noch mit, das Spiel endet auch für sie.` : ''} Das lässt sich nicht rückgängig machen.`
       : w.status === 'running' ? `«${w.name}» verlassen? Du gibst auf, dein Land wird neutral. Das lässt sich nicht rückgängig machen.` : `«${w.name}» aus deiner Liste entfernen?`;
     if (!confirm(q)) return;
     setError('');
