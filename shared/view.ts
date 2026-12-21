@@ -12,6 +12,8 @@ export interface TerritoryView {
   owner: string | null; city: CityKind; ruin: boolean; number: number; visible: boolean;
   troops: Troops | null; buildings: Partial<Record<Building, number>>; jobs: Job[]; training: Partial<Troops>;
   capacity: number; trainLimit: number; taken: boolean; fleet: Fleet | null;
+  /** Harbour level, always visible on the map so everybody knows where ships can land or trade. */
+  harbour: number;
 }
 export interface ArmyView { id: string; owner: string; troops: Troops | null; size: number | null; from: string; at: string; target: string; path: string[]; attack: boolean; battleRounds: number; own: boolean; sea: { port: string; trans: number; war: number; left: number; total: number } | null; eta: number | null }
 export interface PlayerView { id: string; realm: string; color: string; alliance: string | null; territories: number; cities: number; stage: number; out: boolean; outReason?: string; ready: boolean; auto: boolean; cpu: boolean; mission: MissionType | null }
@@ -43,7 +45,7 @@ export function viewFor(w: World, map: GameMap, pid: string | null): WorldView {
     territories[id] = {
       owner: t.owner, city: t.city, ruin: t.ruin, number: w.numbers[id] ?? 0, visible: vis,
       troops: vis ? t.troops : null, buildings: vis ? t.buildings : {}, jobs: mine ? t.jobs : [], training: mine ? t.training : {},
-      capacity: capacity(w, id), trainLimit: trainLimit(t), taken: t.taken, fleet: vis && t.fleet ? t.fleet : null
+      capacity: capacity(w, id), trainLimit: trainLimit(t), taken: t.taken, fleet: vis && t.fleet ? t.fleet : null, harbour: t.buildings.hafen || 0
     };
   }
   const armies: ArmyView[] = w.armies.filter(a => friends.has(a.owner) || seen.has(a.at)).map(a => {

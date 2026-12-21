@@ -75,6 +75,8 @@ export interface World {
   players: Record<string, Player>;
   alliances: Record<string, Alliance>;
   allianceLocked: boolean;
+  /** Harbours placed at random when the world was made (every island gets at least one). */
+  harboursSeeded?: boolean;
   log: LogEntry[];
   winner: { players: string[]; mission: MissionType; round: number } | null;
   nextId: number;

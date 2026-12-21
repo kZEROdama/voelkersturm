@@ -56,7 +56,34 @@ export function createWorld(id: number, name: string, mode: Mode, seed: number, 
   for (const t of Object.values(map)) {
     territories[t.id] = { owner: null, city: 'dorf', ruin: false, troops: { ...noTroops(), nah: NEUTRAL_PER_SIZE * t.size }, buildings: {}, jobs: [], training: {}, taken: false };
   }
-  return { id, name, mode, seed, status: 'lobby', round: 0, roundEndsAt: 0, startCities, dice: null, numbers: {}, territories, armies: [], players: {}, alliances: {}, allianceLocked: false, log: [], winner: null, nextId: 1 };
+  const w: World = { id, name, mode, seed, status: 'lobby', round: 0, roundEndsAt: 0, startCities, dice: null, numbers: {}, territories, armies: [], players: {}, alliances: {}, allianceLocked: false, log: [], winner: null, nextId: 1 };
+  seedHarbours(w, map);
+  return w;
+}
+
+/** Share of the remaining coasts that start with a harbour. */
+export const HARBOUR_SHARE = 0.12;
+/**
+ * Put some harbours on the map from the start: every landmass with a coast gets at least one,
+ * so nobody gets stuck on an island, and about 12 % of the other coasts get one at random.
+ * Returns true when it placed harbours (only once per world).
+ */
+export function seedHarbours(w: World, map: GameMap): boolean {
+  if (w.harboursSeeded) return false;
+  w.harboursSeeded = true;
+  const r = rand(w.seed + 31337);
+  const done = new Set<string>();
+  const ids = Object.keys(map).sort();
+  for (const start of ids) {
+    if (done.has(start)) continue;
+    const comp: string[] = [], stack = [start];
+    done.add(start);
+    while (stack.length) { const id = stack.pop()!; comp.push(id); for (const n of map[id].land) if (map[n] && !done.has(n)) { done.add(n); stack.push(n); } }
+    const coasts = comp.filter(id => map[id].port).sort();
+    if (coasts.length && !coasts.some(id => w.territories[id].buildings.hafen)) w.territories[coasts[Math.floor(r() * coasts.length)]].buildings.hafen = 1;
+  }
+  for (const id of ids) if (map[id].port && !w.territories[id].buildings.hafen && r() < HARBOUR_SHARE) w.territories[id].buildings.hafen = 1;
+  return true;
 }
 
 export function addPlayer(w: World, userId: number, realm: string, mission: MissionType, late = false): Player | string {
@@ -814,7 +841,7 @@ function ownedContinents(w: World, map: GameMap, owners: string[]) {
 /** Resolve every round that is due. Returns how many rounds were resolved. */
 export function tick(w: World, map: GameMap, now: number): number {
   let n = 0;
-  let marched = 0;
+  let marched = seedHarbours(w, map) ? 1 : 0; // older worlds get their harbours once
   if (w.mode === 'live' && w.status === 'running' && w.armies.length) marched += liveMarch(w, map, Math.min(now, w.roundEndsAt));
   marched += livePayouts(w, map, Math.min(now, w.status === 'running' ? w.roundEndsAt : now));
   while (w.status === 'running' && n < 50) {

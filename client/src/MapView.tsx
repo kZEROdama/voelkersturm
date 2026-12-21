@@ -121,7 +121,7 @@ export function MapView({ view, selected, onSelect, moveFrom, sailFrom, showNumb
         })}
 
         {ports.map(P => {
-          const tv = view.territories[P.id]; const lvl = tv?.buildings.hafen; if (!lvl) return null;
+          const tv = view.territories[P.id]; const lvl = tv?.harbour || tv?.buildings.hafen; if (!lvl) return null;
           const own = color[tv.owner ?? ''] ?? '#9fb0c0', f = tv.fleet, fish = tv.buildings.fischerei || 0;
           const ships = f ? [...Array(Math.min(f.trans, 5)).fill('t'), ...Array(Math.min(f.war, 5)).fill('w')] : [];
           return <g key={'h' + P.id} pointerEvents="none">
