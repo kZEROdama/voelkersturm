@@ -49,6 +49,13 @@ export function aiTurn(w: World, map: GameMap, pid: string) {
     const t = w.territories[id];
     if (t.city === 'dorf' && !t.jobs.length && foreignNeighbours(id).length && canPay(p.stock, BUILDINGS.stadtrechte.cost(1), 2)) applyOrder(w, map, pid, { type: 'build', at: id, building: 'stadtrechte' });
   }
+  // resource buildings: one per round, cities first (they harvest more), only with a good reserve
+  {
+    const next = mine.map(id => ({ id, lvl: (w.territories[id].buildings.werk || 0) + 1 }))
+      .filter(x => x.lvl <= BUILDINGS.werk.max && p.stage >= BUILDINGS.werk.stageFor!(x.lvl) && !w.territories[x.id].jobs.some(j => j.building === 'werk'))
+      .sort((a, b) => a.lvl - b.lvl || (w.territories[b.id].city === 'dorf' ? 0 : 1) - (w.territories[a.id].city === 'dorf' ? 0 : 1))[0];
+    if (next && canPay(p.stock, BUILDINGS.werk.cost(next.lvl), 3)) applyOrder(w, map, pid, { type: 'build', at: next.id, building: 'werk' });
+  }
   if (p.stage >= 2) for (const id of mine) {
     const t = w.territories[id];
     if (t.city !== 'dorf' && !t.buildings.mauer && enemyNeighbours(id).length && canPay(p.stock, BUILDINGS.mauer.cost(1), 3)) applyOrder(w, map, pid, { type: 'build', at: id, building: 'mauer' });

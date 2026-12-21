@@ -9,7 +9,7 @@ import { Market } from './Market';
 import { AllianceChat, Chat } from './AllianceChat';
 import { SailDialog } from './Harbour';
 import { MAP } from '../../shared/map';
-import { MISSIONS, MODE, RES, RES_ICON, RES_LABEL, ROMAN, STAGE_NAMES } from '../../shared/rules';
+import { MISSIONS, MODE, RES, RES_COLOR, RES_ICON, RES_LABEL, ROMAN, STAGE_NAMES } from '../../shared/rules';
 import type { MissionType } from '../../shared/rules';
 import type { Order } from '../../shared/types';
 import { clock, countdown, fmt } from './util';
@@ -102,6 +102,7 @@ export function Game({ id, me, onBack }: { id: number; me: Me; onBack: () => voi
           <div>
             <div className="maptools">
               <label className="check dark"><input type="checkbox" checked={numbers} onChange={e => setNumbers(e.target.checked)} /> Losnummern</label>
+              {numbers && <span className="reslegend" title="Der farbige Ring um die Losnummer zeigt die Spezialität des Gebiets">{RES.map(k => <span key={k}><i style={{ boxShadow: `inset 0 0 0 3px ${RES_COLOR[k]}` }} />{RES_LABEL[k]}</span>)}</span>}
               {sailFrom && <span className="hint">Seetransport: Klicke eine Küste als Ziel an. <button className="link" onClick={stopSail}>Abbrechen</button></span>}
               {moveFrom && <span className="hint">Ziel wählen: Klicke ein Nachbargebiet von {MAP[moveFrom].name}. <button className="link" onClick={() => setMoveFrom(null)}>Abbrechen</button></span>}
               {!moveFrom && !sailFrom && <span className="fine">Ziehen zum Verschieben, Mausrad zum Zoomen. Ab Zoom 2× erscheinen Zahlen und Truppen.</span>}

@@ -223,3 +223,16 @@ a.btn-brown { display: inline-flex; align-items: center; text-decoration: none; 
 .joinrun .btn-gold { align-self: flex-start; }
 .panel.wide .invite input { min-height: 36px; border-radius: 8px; border: 1px solid #44566a; background: #0f1720; color: var(--text); padding: 0 10px; }
 .invitepanel { position: relative; } .invitepanel .closer { position: absolute; top: 12px; right: 12px; }
+
+/* speciality of a territory (mockup) */
+.speciality { font-size: 13px; margin: 8px 0 4px; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.resdot, .reslegend i { display: inline-block; width: 12px; height: 12px; border-radius: 50%; background: #f3e3bf; flex: none; }
+.perk { font-size: 12px; color: #9fd18a; margin: 4px 0; }
+.harvest .main { outline: 1px solid var(--gold); }
+.reslegend { display: inline-flex; flex-wrap: wrap; gap: 4px 10px; font-size: 11px; color: var(--muted); }
+.reslegend span { display: inline-flex; align-items: center; gap: 4px; }
+.werk { background: #0f1720; border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; margin: 14px 0 6px; }
+.werk .pips { display: flex; gap: 4px; margin: 8px 0 4px; }
+.werk .pips span { flex: 1; height: 6px; border-radius: 2px; background: #26323f; }
+.werk .pips span.on { background: var(--gold); }
+.werk .wide { width: 100%; margin-top: 6px; }

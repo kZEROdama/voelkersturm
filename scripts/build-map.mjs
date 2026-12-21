@@ -53,20 +53,30 @@ function continentOf(n, c) {
 function rng(seed) { let h = 2166136261; for (const ch of seed) h = Math.imul(h ^ ch.charCodeAt(0), 16777619); return () => { h ^= h << 13; h ^= h >>> 17; h ^= h << 5; return ((h >>> 0) % 10000) / 10000; }; }
 
 const RES = ['holz', 'stein', 'eisen', 'getreide', 'nahrung', 'pferde', 'gold'];
-function weights(n, terrain, coastal, desert, lat) {
-  const r = rng(n);
-  const w = { holz: 10, stein: 10, eisen: 8, getreide: 14, nahrung: 12, pferde: 8, gold: 5 };
-  if (terrain === 'wald') { w.holz += 30; w.nahrung += 6; }
-  if (terrain === 'gebirge') { w.stein += 22; w.eisen += 18; w.getreide -= 6; }
-  if (terrain === 'ebene') { w.getreide += 18; w.pferde += 10; }
-  if (desert) { w.gold += 18; w.stein += 8; w.getreide -= 8; w.holz -= 5; w.pferde += 4; }
-  if (coastal) w.nahrung += 10;
-  if (Math.abs(lat) > 55) { w.holz += 6; w.getreide -= 6; w.eisen += 4; }
-  for (const k of RES) w[k] = Math.max(3, w[k] + Math.round((r() - 0.5) * 10));
-  const sum = RES.reduce((s, k) => s + w[k], 0);
-  const out = {}; let acc = 0;
-  RES.forEach((k, i) => { out[k] = i === RES.length - 1 ? 100 - acc : Math.round((w[k] / sum) * 100); acc += out[k]; });
-  return out;
+// Specialities, affinities and regional perks from the mockup (Main.dc.html)
+    const G = 'getreide', H = 'holz', St = 'stein', E = 'eisen', Au = 'gold', Pf = 'pferde', N = 'nahrung';
+    const SPEC = { Ukraine: [G, N], France: [G, Pf], 'United States of America': [G, H], India: [G, N], China: [G, E], Hungary: [G, Pf], Poland: [G, H], Romania: [G, H], Moldova: [G, N], Bulgaria: [G, St], Egypt: [G, Au], Thailand: [G, N], Vietnam: [G, N], Bangladesh: [G, N], Pakistan: [G, St], Tunisia: [G, N], Myanmar: [G, H], Cambodia: [G, N], Serbia: [G, H],
+      Mongolia: [Pf, Au], Kazakhstan: [Pf, G], Argentina: [Pf, G], Uruguay: [Pf, G], Turkmenistan: [Pf, St], Uzbekistan: [Pf, G], Kyrgyzstan: [Pf, St], 'Saudi Arabia': [Au, Pf], Libya: [Au, Pf], Ireland: [N, Pf],
+      Norway: [H, N], Sweden: [H, E], Finland: [H, N], Russia: [H, G], Canada: [H, G], Brazil: [H, E], Indonesia: [H, N], Belarus: [H, G], Latvia: [H, N], Estonia: [H, N], Lithuania: [H, G], Gabon: [H, Au], Congo: [H, N], 'Papua New Guinea': [H, Au], Malaysia: [H, N], Laos: [H, St], Paraguay: [H, Pf], Colombia: [H, Au], Venezuela: [H, Au], Guyana: [H, Au], Suriname: [H, Au], Cameroon: [H, G], Slovakia: [H, E], Slovenia: [H, St],
+      'South Africa': [Au, E], 'Dem. Rep. Congo': [E, Au], Ghana: [Au, H], Mali: [Au, G], Zimbabwe: [Au, G], Botswana: [Au, Pf], Tanzania: [Au, G], Sudan: [Au, G], 'S. Sudan': [Au, G], Zambia: [E, Au], Guinea: [E, Au], Mauritania: [E, N], Namibia: [Au, N], Niger: [Au, Pf], 'Burkina Faso': [Au, G], Angola: [Au, N], Nigeria: [G, Au], Ethiopia: [G, Pf], Kenya: [G, Pf], Madagascar: [N, Au], Mozambique: [N, H],
+      Chile: [E, N], Peru: [Au, E], Bolivia: [E, St], Mexico: [Au, G], Australia: [E, Au], Germany: [E, H], Czechia: [E, H], Luxembourg: [E, G], Belgium: [E, G], Algeria: [E, G], 'North Korea': [E, St], 'South Korea': [E, N],
+      Switzerland: [St, E], Nepal: [St, Pf], Bhutan: [St, H], Austria: [St, H], Italy: [St, G], Spain: [St, G], Greece: [St, N], Turkey: [St, G], Iran: [St, Pf], Afghanistan: [St, Pf], Tajikistan: [St, Pf], Armenia: [St, G], Georgia: [St, G], Morocco: [St, N], Croatia: [St, N], 'Bosnia and Herz.': [St, H], Ecuador: [St, N],
+      Portugal: [N, G], Netherlands: [N, G], Japan: [N, E], Iceland: [N, Pf], Denmark: [N, G], 'United Kingdom': [N, E], Philippines: [N, G], 'Sri Lanka': [N, G], 'New Zealand': [N, Pf], Taiwan: [N, G], Senegal: [N, G], Somalia: [N, Pf], Oman: [N, Pf], Yemen: [N, St], Cuba: [N, G], Greenland: [N, St] };
+    const AFF = { getreide: [H, Pf, N, St, Au, E], holz: [N, St, G, Pf, E, Au], stein: [E, H, G, Pf, N, Au], eisen: [St, Au, H, G, Pf, N], gold: [E, St, G, Pf, N, H], pferde: [G, N, H, St, E, Au], nahrung: [G, H, Pf, St, E, Au] };
+    const PERK = { Mongolia: 'Reiterei 10 % günstiger', Kazakhstan: 'Reiterei 10 % günstiger', Argentina: 'Reiterei 10 % günstiger', 'Saudi Arabia': 'Reiterei 10 % günstiger',
+      'South Africa': 'Bessere Minen: +10 % auf Mine und Goldmine', 'Dem. Rep. Congo': 'Bessere Minen: +10 % auf Mine und Goldmine', Ghana: 'Bessere Minen: +10 % auf Mine und Goldmine', Zambia: 'Bessere Minen: +10 % auf Mine und Goldmine', Zimbabwe: 'Bessere Minen: +10 % auf Mine und Goldmine', Mali: 'Bessere Minen: +10 % auf Mine und Goldmine', Botswana: 'Bessere Minen: +10 % auf Mine und Goldmine', Tanzania: 'Bessere Minen: +10 % auf Mine und Goldmine', Guinea: 'Bessere Minen: +10 % auf Mine und Goldmine',
+      Norway: 'Schiffe 10 % günstiger', Sweden: 'Schiffe 10 % günstiger', Finland: 'Schiffe 10 % günstiger', Ukraine: 'Truppen auf dem Marsch brauchen 10 % weniger Nahrung', France: 'Truppen auf dem Marsch brauchen 10 % weniger Nahrung', Switzerland: 'Festungen 10 % günstiger', Nepal: 'Festungen 10 % günstiger' };
+
+const PERK_KEY = { 'Reiterei 10 % günstiger': 'reiterei', 'Bessere Minen: +10 % auf Mine und Goldmine': 'minen', 'Schiffe 10 % günstiger': 'schiffe', 'Truppen auf dem Marsch brauchen 10 % weniger Nahrung': 'marsch', 'Festungen 10 % günstiger': 'festung' };
+/** Main resource 40 %, second 20 %, three related 10 %, the last two 5 % (as in the mockup). */
+function resources(n) {
+  let h = 0; for (let k = 0; k < n.length; k++) h = (h * 31 + n.charCodeAt(k)) >>> 0;
+  const sp = SPEC[n] || [RES[(h >>> 5) % RES.length], RES[(h >>> 9) % RES.length]];
+  const main = sp[0], second = sp[1] && sp[1] !== sp[0] ? sp[1] : AFF[sp[0]][0];
+  const rest = AFF[main].filter(r => r !== second), w = { [main]: 40, [second]: 20 };
+  rest.forEach((r, k) => { w[r] = k < 3 ? 10 : 5; });
+  const weights = Object.fromEntries(RES.map(r => [r, w[r] || 0]));
+  return { res: main, res2: second, weights, perk: PERK_KEY[PERK[n]] || null };
 }
 
 // territories
@@ -140,7 +150,7 @@ const out = T.map((t, i) => {
   return {
     id: t.id, name: t.name, en: t.en, continent, center: t.center, terrain, coastal, port,
     size: Math.max(1, Math.min(5, Math.round(Math.log10(t.area + 1) * 2))),
-    weights: weights(t.en, terrain, coastal, DESERT.has(t.en), t.center[1]),
+    ...resources(t.en),
     land: [...land[i]].map(j => T[j].id).sort(),
     sea: [...sea[i]].map(j => T[j].id).sort()
   };

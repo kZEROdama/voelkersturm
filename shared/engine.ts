@@ -4,9 +4,10 @@ import {
   KRAFT, LAND_GOAL, LOSS_FACTOR, MAX_ALLIANCE, MAX_BATTLE_ROUNDS, MAX_PLAYERS, MODE, NEUTRAL_PER_SIZE, NORMAL_ROUND_HOURS, PLAYER_COLORS,
   RES, SIEGE_BREAK, SPEED, STAGE_POWER, START_STOCK, STORAGE_CAP, STRONG_VS, TERRAIN_BONUS, TIMEZONE, TRAIN_PER_ROUND, UNITS, UNIT_COST, UNIT_LABEL,
   WALL_BONUS, generals, stageCost, CITY_LABEL, ROMAN, STAGE_NAMES, MISSIONS,
-  SHIPS, BERTHS_PER_LEVEL, SOLDIERS_PER_TRANSPORT, FISH_FOOD, SEA_FACTOR, MAX_SEA_ROUNDS, shipKm, CART_SIZE, CART_MAX_ROUND, CART_BONUS, CART_ROUNDS, RES_LABEL
+  SHIPS, BERTHS_PER_LEVEL, SOLDIERS_PER_TRANSPORT, FISH_FOOD, SEA_FACTOR, MAX_SEA_ROUNDS, shipKm, CART_SIZE, CART_MAX_ROUND, CART_BONUS, CART_ROUNDS, RES_LABEL,
+  RES_BUILDING, WERK_BONUS, MINE_PERK, PERK_DISCOUNT
 } from './rules';
-import type { Building, MissionType, Mode, Res, Stock, Troops, Unit } from './rules';
+import type { Building, MissionType, Mode, Perk, Res, Ship, Stock, Troops, Unit } from './rules';
 import type { Alliance, Army, Fleet, LogEntry, MapTerritory, Order, Player, Territory, World } from './types';
 import { aiTurn } from './ai';
 import { aiMarket, marketTick } from './market';
@@ -282,16 +283,17 @@ export function applyOrder(w: World, map: GameMap, pid: string, o: Order): Resul
     if (o.building === 'stadtrechte' && t.city !== 'dorf') return fail('Hier ist schon eine Stadt.');
     if (b.needs && !b.needs.includes(t.city)) return fail(`${b.label} geht nur in einer ${b.needs.map(c => CITY_LABEL[c]).join(' oder ')}.`);
     if (lvl > b.max) return fail(`${b.label} ist schon fertig ausgebaut.`);
-    if (p.stage < b.minStage) return fail(`${b.label} braucht Rathaus Stufe ${ROMAN[b.minStage - 1]}.`);
+    const needStage = b.stageFor ? b.stageFor(lvl) : b.minStage;
+    if (p.stage < needStage) return fail(`${o.building === 'werk' ? RES_BUILDING[map[at].res] + ' ' + lvl : b.label} braucht Rathaus Stufe ${ROMAN[needStage - 1]}.`);
     if (o.building === 'hafen' && !map[at].port) return fail('Ein Hafen geht nur an der Küste.');
     if (o.building === 'fischerei' && !t.buildings.hafen) return fail('Eine Fischerei braucht zuerst einen Hafen.');
     if (t.jobs.some(j => j.building === o.building)) return fail(`${b.label} wird hier schon gebaut.`);
     if (t.jobs.filter(j => j.kind === 'building').length >= 2) return fail('Hier laufen schon 2 Bauaufträge.');
-    const cost = b.cost(lvl);
+    const cost = buildCost(w, map, pid, o.building, lvl);
     if (!canPay(p.stock, cost)) return fail('Es fehlen Rohstoffe: ' + costText(cost));
     pay(p.stock, cost);
     t.jobs.push({ kind: 'building', building: o.building, level: lvl, left: b.rounds(lvl) });
-    return { ok: true, text: `${b.label} in ${map[at].name} wird gebaut, fertig in ${b.rounds(lvl)} ${b.rounds(lvl) === 1 ? 'Runde' : 'Runden'}.` };
+    return { ok: true, text: `${o.building === 'werk' ? `${RES_BUILDING[map[at].res]} Stufe ${lvl}` : b.label} in ${map[at].name} wird gebaut, fertig in ${b.rounds(lvl)} ${b.rounds(lvl) === 1 ? 'Runde' : 'Runden'}.` };
   }
   if (o.type === 'recruit') {
     const n = Math.floor(o.n);
@@ -302,8 +304,9 @@ export function applyOrder(w: World, map: GameMap, pid: string, o: Order): Resul
     if (queued + n > trainLimit(t)) return fail(`Hier können pro Runde höchstens ${trainLimit(t)} ausgebildet werden (noch ${Math.max(0, trainLimit(t) - queued)}).`);
     const free = capacity(w, at) - total(t.troops) - queued;
     if (n > free) return fail(`Nur noch ${Math.max(0, free)} Plätze frei in ${map[at].name}.`);
-    if (!canPay(p.stock, UNIT_COST[o.unit], n)) return fail('Es fehlen Rohstoffe: ' + costText(UNIT_COST[o.unit], n));
-    pay(p.stock, UNIT_COST[o.unit], n);
+    const uc = unitCost(w, map, pid, o.unit);
+    if (!canPay(p.stock, uc, n)) return fail('Es fehlen Rohstoffe: ' + costText(uc, n));
+    pay(p.stock, uc, n);
     t.training[o.unit] = (t.training[o.unit] || 0) + n;
     return { ok: true, text: `${n} ${UNIT_LABEL[o.unit]} in ${map[at].name}, bereit nächste Runde.` };
   }
@@ -321,8 +324,9 @@ export function applyOrder(w: World, map: GameMap, pid: string, o: Order): Resul
     if (!t.buildings.hafen) return fail('Schiffe baut man im Hafen. Hier gibt es keinen.');
     if (p.stage < def.minStage) return fail(`${def.label} braucht Rathaus Stufe ${ROMAN[def.minStage - 1]}.`);
     if (berthsUsed(t) >= berths(t)) return fail('Der Hafen ist voll: erst ausbauen oder Schiffe auslaufen lassen.');
-    if (!canPay(p.stock, def.cost)) return fail('Es fehlen Rohstoffe: ' + costText(def.cost));
-    pay(p.stock, def.cost);
+    const sc = shipCost(w, map, pid, o.ship);
+    if (!canPay(p.stock, sc)) return fail('Es fehlen Rohstoffe: ' + costText(sc));
+    pay(p.stock, sc);
     t.jobs.push({ kind: 'ship', ship: o.ship, level: 1, left: def.rounds });
     return { ok: true, text: `${def.label} im Hafen ${map[at].name}, fertig nächste Runde.` };
   }
@@ -434,11 +438,24 @@ export function drawDice(r: () => number): [number, number] {
   return [a, b];
 }
 
+/** Factor on the speciality: +25 % per level of its building, +10 % on iron and gold with the perk Bessere Minen. */
+export function specialityBoost(m: MapTerritory, lvl: number) {
+  return 1 + WERK_BONUS * lvl + (m.perk === 'minen' && (m.res === 'eisen' || m.res === 'gold') ? MINE_PERK : 0);
+}
+/** Regional perks count for the whole realm while it holds the territory. */
+export const hasPerk = (w: World, map: GameMap, pid: string, perk: Perk) => Object.entries(w.territories).some(([id, t]) => t.owner === pid && map[id].perk === perk);
+const discount = (c: Partial<Stock>, f: number): Partial<Stock> => Object.fromEntries(Object.entries(c).map(([k, v]) => [k, Math.round((v as number) * f)]));
+/** What a unit, ship or building costs this realm, perks included. */
+export function unitCost(w: World, map: GameMap, pid: string, u: Unit) { return u === 'reit' && hasPerk(w, map, pid, 'reiterei') ? discount(UNIT_COST[u], PERK_DISCOUNT) : UNIT_COST[u]; }
+export function shipCost(w: World, map: GameMap, pid: string, s: Ship) { return hasPerk(w, map, pid, 'schiffe') ? discount(SHIPS[s].cost, PERK_DISCOUNT) : SHIPS[s].cost; }
+export function buildCost(w: World, map: GameMap, pid: string, b: Building, lvl: number) { const c = BUILDINGS[b].cost(lvl); return b === 'festung' && hasPerk(w, map, pid, 'festung') ? discount(c, PERK_DISCOUNT) : c; }
+
 export function harvest(w: World, map: GameMap, id: string): Stock {
   const t = w.territories[id];
   const hit = !!w.dice && w.dice.includes(w.numbers[id]);
   const f = HARVEST_BASE * (hit ? 1 : HARVEST_MISS) * CITY_PROD[t.ruin ? 'dorf' : t.city];
-  return Object.fromEntries(RES.map(k => [k, Math.round(f * (map[id].weights[k] || 0) / 100)])) as Stock;
+  const m = map[id], boost = specialityBoost(m, t.buildings.werk || 0);
+  return Object.fromEntries(RES.map(k => [k, Math.round(f * (m.weights[k] || 0) / 100 * (k === m.res ? boost : 1))])) as Stock;
 }
 
 export function resolveRound(w: World, map: GameMap, now: number) {
@@ -460,7 +477,7 @@ export function resolveRound(w: World, map: GameMap, now: number) {
     const s = w.players[t.owner].stock; s.nahrung = Math.min(STORAGE_CAP, s.nahrung + t.buildings.fischerei * FISH_FOOD);
   }
   // upkeep for armies on the move: 1 Nahrung per soldier
-  for (const a of w.armies) { const s = w.players[a.owner].stock; s.nahrung = Math.max(0, s.nahrung - total(a.troops)); }
+  for (const a of w.armies) { const s = w.players[a.owner].stock; s.nahrung = Math.max(0, s.nahrung - Math.round(total(a.troops) * (hasPerk(w, map, a.owner, 'marsch') ? PERK_DISCOUNT : 1))); }
 
   // 2. construction and training
   for (const [id, t] of Object.entries(w.territories)) {
@@ -610,6 +627,7 @@ function conquer(w: World, map: GameMap, a: Army, id: string, log: (e: Omit<LogE
   const t = w.territories[id], prev = t.owner, p = w.players[a.owner];
   t.owner = a.owner; t.troops = { ...a.troops }; t.training = {}; t.jobs = [];
   t.taken = !!prev; t.fleet = undefined; // ships in the harbour are lost
+  if (t.buildings.werk) { t.buildings.werk--; if (!t.buildings.werk) delete t.buildings.werk; } // the resource building loses a level
   w.armies.splice(w.armies.indexOf(a), 1);
   if (t.city === 'hauptstadt') t.city = 'stadt';
   const betrayal = !!prev && !!p.alliance && w.players[prev].alliance === p.alliance;

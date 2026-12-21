@@ -1,9 +1,9 @@
-import type { Building, CityKind, MissionType, Mode, Res, Ship, Stock, Troops, Unit } from './rules';
+import type { Building, CityKind, MissionType, Mode, Perk, Res, Ship, Stock, Troops, Unit } from './rules';
 
 export interface MapTerritory {
   id: string; name: string; en: string; continent: string; center: [number, number];
   terrain: 'ebene' | 'wald' | 'gebirge'; coastal: boolean; size: number;
-  weights: Record<string, number>; land: string[]; sea: string[]; port: [number, number] | null;
+  weights: Record<string, number>; res: Res; res2: Res; perk: Perk | null; land: string[]; sea: string[]; port: [number, number] | null;
 }
 
 export interface Job { kind: 'stage' | 'building' | 'ship'; building?: Building; ship?: Ship; level: number; left: number }

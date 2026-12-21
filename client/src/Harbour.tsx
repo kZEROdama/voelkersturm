@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import type { View } from './api';
 import { MAP } from '../../shared/map';
-import { BERTHS_PER_LEVEL, BUILDINGS, FISH_FOOD, MAX_SEA_ROUNDS, ROMAN, SHIPS, SOLDIERS_PER_TRANSPORT, UNITS, UNIT_ICON, UNIT_LABEL, shipClass, shipKm } from '../../shared/rules';
+import { PERK_DISCOUNT, BERTHS_PER_LEVEL, BUILDINGS, FISH_FOOD, MAX_SEA_ROUNDS, ROMAN, SHIPS, SOLDIERS_PER_TRANSPORT, UNITS, UNIT_ICON, UNIT_LABEL, shipClass, shipKm } from '../../shared/rules';
 import type { Ship, Troops } from '../../shared/rules';
 import { combatRound, costText, seaKm, seaRounds, stageMult } from '../../shared/engine';
 import { FORTRESS_BONUS, SIEGE_BREAK, TERRAIN_BONUS, WALL_BONUS } from '../../shared/rules';
@@ -38,9 +38,10 @@ export function HarbourPanel({ view, id, send, onSail }: { view: View; id: strin
       <h3>Schiffe bauen</h3>
       {(Object.keys(SHIPS) as Ship[]).map(s => {
         const d = SHIPS[s], locked = me.stage < d.minStage;
+        const cheap = Object.entries(view.territories).some(([tid, x]) => x.owner === me.id && MAP[tid].perk === 'schiffe');
         return (
           <div key={s} className="build">
-            <div><b>{d.label}</b><span className="fine">{d.text}</span><span className="fine">{costText(d.cost)} · 1 Runde</span></div>
+            <div><b>{d.label}</b><span className="fine">{d.text}</span><span className="fine">{costText(cheap ? Object.fromEntries(Object.entries(d.cost).map(([k, v]) => [k, Math.round((v || 0) * PERK_DISCOUNT)])) : d.cost)}{cheap ? ' (−10 %)' : ''} · 1 Runde</span></div>
             <button className="btn-ghost-dark" disabled={locked || full} onClick={() => send({ type: 'ship', at: id, ship: s })}>{locked ? `ab Stufe ${ROMAN[d.minStage - 1]}` : 'Bauen'}</button>
           </div>
         );

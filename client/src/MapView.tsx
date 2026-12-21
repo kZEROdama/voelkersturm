@@ -4,6 +4,7 @@ import { geoNaturalEarth1, geoPath } from 'd3-geo';
 import type { GeoPermissibleObjects } from 'd3-geo';
 import type { View } from './api';
 import { MAP } from '../../shared/map';
+import { RES_COLOR } from '../../shared/rules';
 
 type Geo = { features: { id: string; geometry: GeoPermissibleObjects }[] };
 const W = 1000, H = 520;
@@ -111,7 +112,7 @@ export function MapView({ view, selected, onSelect, moveFrom, sailFrom, showNumb
             const showDetail = t.k >= 1.8;
             return <g key={m.id} transform={`translate(${x} ${y})`} pointerEvents="none">
               {tv.city !== 'dorf' && <text y={-6 * s} fontSize={(tv.city === 'hauptstadt' ? 13 : 10) * s} textAnchor="middle">{tv.city === 'hauptstadt' ? '👑' : '🏰'}</text>}
-              {showNumbers && showDetail && <g><circle r={6.5 * s} fill="#f3e3bf" stroke="#2a1d10" strokeWidth={0.6 * s} /><text y={2.6 * s} fontSize={7.5 * s} textAnchor="middle" fill={tv.number === 6 || tv.number === 8 ? '#b3261e' : '#2a1d10'} fontWeight="700">{tv.number}</text></g>}
+              {showNumbers && showDetail && <g><circle r={7.4 * s} fill="#2a1d10" /><circle r={6.2 * s} fill="#f3e3bf" stroke={RES_COLOR[m.res]} strokeWidth={1.8 * s} /><text y={2.6 * s} fontSize={7.5 * s} textAnchor="middle" fill={tv.number === 6 || tv.number === 8 ? '#b3261e' : '#2a1d10'} fontWeight="700">{tv.number}</text></g>}
               {showDetail && tv.troops && <text y={14 * s} fontSize={8 * s} textAnchor="middle" className="maplabel">{friends.has(tv.owner ?? '') ? '' : '~'}{tv.troops.nah + tv.troops.fern + tv.troops.reit + tv.troops.bel}</text>}
               {t.k >= 3.2 && <text y={22 * s} fontSize={7 * s} textAnchor="middle" className="mapname">{m.name}</text>}
             </g>;

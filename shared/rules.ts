@@ -59,8 +59,9 @@ export const CITY_PROD: Record<CityKind, number> = { dorf: 1, stadt: 1.5, haupts
 export const TRAIN_PER_ROUND: Record<CityKind, number> = { dorf: 20, stadt: 60, hauptstadt: 120 };
 export const BARRACKS_TRAIN_BONUS = 0.5; // +50 % per Kaserne level above 1
 
-export type Building = 'kaserne' | 'mauer' | 'festung' | 'hafen' | 'fischerei' | 'stadtrechte';
-export const BUILDINGS: Record<Building, { label: string; text: string; max: number; minStage: number; cost: (lvl: number) => Partial<Stock>; rounds: (lvl: number) => number; needs?: CityKind[] }> = {
+export type Building = 'werk' | 'kaserne' | 'mauer' | 'festung' | 'hafen' | 'fischerei' | 'stadtrechte';
+export const BUILDINGS: Record<Building, { label: string; text: string; max: number; minStage: number; stageFor?: (lvl: number) => number; cost: (lvl: number) => Partial<Stock>; rounds: (lvl: number) => number; needs?: CityKind[] }> = {
+  werk: { label: 'Rohstoffgebäude', text: 'Ein Rohstoffgebäude pro Gebiet. Jede Stufe +25 % auf die Spezialität. Wird das Gebiet erobert, sinkt es um eine Stufe.', max: 5, minStage: 1, stageFor: l => WERK_STAGE[l - 1], cost: l => WERK_COST[l - 1], rounds: l => l },
   stadtrechte: { label: 'Stadtrechte', text: 'Macht aus dem Dorf eine Stadt: 200 Plätze, mehr Ernte, schnellere Ausbildung.', max: 1, minStage: 1, cost: () => ({ holz: 1500, stein: 1200, gold: 500 }), rounds: () => 3, needs: ['dorf'] },
   kaserne: { label: 'Kaserne', text: 'Jede Stufe bildet 50 % mehr Soldaten pro Runde aus.', max: 3, minStage: 1, cost: l => ({ holz: 400 * l, stein: 300 * l, eisen: 200 * l }), rounds: l => l, needs: ['stadt', 'hauptstadt'] },
   mauer: { label: 'Stadtmauer', text: '+20 % Verteidigung. Ab 5 Belagerungsgeräten wirkungslos.', max: 1, minStage: 2, cost: () => ({ stein: 2000, holz: 500 }), rounds: () => 3 },
@@ -68,6 +69,19 @@ export const BUILDINGS: Record<Building, { label: string; text: string; max: num
   hafen: { label: 'Hafen', text: 'Liegeplätze für Schiffe: 5 pro Stufe, höchstens Stufe 5. Nur an der Küste.', max: 5, minStage: 2, cost: l => (l === 1 ? { holz: 1200, stein: 800 } : { holz: (l - 1) * 600 + 600, stein: (l - 1) * 400 + 400 }), rounds: l => (l === 1 ? 2 : l) },
   fischerei: { label: 'Fischerei', text: 'Jede Stufe bringt ein Fischerboot. Boote draußen fangen je 40 Nahrung pro Runde und belegen keine Liegeplätze.', max: 5, minStage: 2, cost: l => FISH_COST[l - 1], rounds: l => l }
 };
+
+// ---------- resources per territory (from the mockup) ----------
+/** Every territory has a speciality (40 % of its harvest) and a second resource (20 %). Its building raises the speciality. */
+export const RES_COLOR: Record<Res, string> = { holz: '#3f8a4a', stein: '#8d96a0', eisen: '#4f6f94', getreide: '#e2c25a', nahrung: '#c96f4a', pferde: '#a88560', gold: '#d4a84b' };
+export const RES_BUILDING: Record<Res, string> = { getreide: 'Gutshof', holz: 'Sägewerk', stein: 'Steinbruch', eisen: 'Mine', gold: 'Goldmine', pferde: 'Gestüt', nahrung: 'Fischmarkt' };
+export const WERK_BONUS = 0.25;           // per level, on the speciality
+export const WERK_COST: Partial<Stock>[] = [{ holz: 300, stein: 200 }, { holz: 550, stein: 350, eisen: 100 }, { holz: 1000, stein: 650, eisen: 200, gold: 200 }, { holz: 1800, stein: 1200, eisen: 400, gold: 500 }, { holz: 3200, stein: 2100, eisen: 700, gold: 1000 }];
+export const WERK_STAGE = [1, 3, 5, 7, 9];  // Rathaus needed per level
+/** Regional perks: they count for the whole realm as long as it holds the territory (Bessere Minen only there). */
+export type Perk = 'reiterei' | 'minen' | 'schiffe' | 'marsch' | 'festung';
+export const PERK_TEXT: Record<Perk, string> = { reiterei: 'Reiterei 10 % günstiger', minen: 'Bessere Minen: +10 % auf Eisen und Gold hier', schiffe: 'Schiffe 10 % günstiger', marsch: 'Truppen auf dem Marsch brauchen 10 % weniger Nahrung', festung: 'Festungen 10 % günstiger' };
+export const PERK_DISCOUNT = 0.9;
+export const MINE_PERK = 0.1;
 
 const FISH_COST: Partial<Stock>[] = [{ holz: 200 }, { holz: 400, stein: 100 }, { holz: 700, stein: 250 }, { holz: 1100, stein: 450, eisen: 100 }, { holz: 1600, stein: 700, eisen: 250 }];
 

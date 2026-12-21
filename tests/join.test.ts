@@ -38,3 +38,44 @@ describe('joining a running world', () => {
     expect(Object.keys(w.players)).toHaveLength(3);
   });
 });
+
+describe('resources per territory (mockup)', () => {
+  it('every territory has a speciality with 40 % and a second resource with 20 %', () => {
+    for (const m of Object.values(MAP)) {
+      expect(m.weights[m.res]).toBe(40);
+      expect(m.weights[m.res2]).toBe(20);
+      expect(Object.values(m.weights).reduce((a, b) => a + b, 0)).toBe(100);
+    }
+    expect(MAP.france.res).toBe('getreide');
+    expect(MAP.switzerland.perk).toBe('festung');
+  });
+
+  it('the resource building raises the speciality, loses a level on conquest, perks make things cheaper', async () => {
+    const { applyOrder, harvest, hasPerk } = await import('../shared/engine');
+    const w = createWorld(3, 'Werk', 'fast', 11, 1, MAP);
+    addPlayer(w, 1, 'Aurelia', 'land'); addPlayer(w, 2, 'Nordwind', 'land');
+    startWorld(w, MAP, T0);
+    for (const t of Object.values(w.territories)) if (t.owner) { t.owner = null; t.city = 'dorf'; }
+    const t = w.territories.france; t.owner = 'p1'; t.city = 'stadt';
+    w.players.p1.capital = 'france'; w.players.p2.capital = null;
+    w.players.p1.stock = { holz: 9000, stein: 9000, eisen: 9000, getreide: 9000, nahrung: 9000, pferde: 9000, gold: 9000 };
+    w.dice = [w.numbers.france, 2];
+    const before = harvest(w, MAP, 'france');
+    expect(applyOrder(w, MAP, 'p1', { type: 'build', at: 'france', building: 'werk' }).ok).toBe(true);
+    expect(w.players.p1.stock).toMatchObject({ holz: 8700, stein: 8800 });
+    expect(applyOrder(w, MAP, 'p1', { type: 'build', at: 'france', building: 'werk' }).ok).toBe(false); // already building
+    t.jobs = []; t.buildings.werk = 2;
+    w.dice = [w.numbers.france, 2];
+    const after = harvest(w, MAP, 'france');
+    expect(after.getreide).toBe(Math.round(before.getreide * 1.5));
+    expect(after.pferde).toBe(before.pferde);
+    expect(applyOrder(w, MAP, 'p1', { type: 'build', at: 'france', building: 'werk' }).ok).toBe(false); // level 3 needs Rathaus V
+    // Switzerland: fortresses 10 % cheaper for the whole realm
+    expect(hasPerk(w, MAP, 'p1', 'festung')).toBe(false);
+    w.territories.switzerland.owner = 'p1';
+    expect(hasPerk(w, MAP, 'p1', 'festung')).toBe(true);
+    w.players.p1.stage = 6; const s0 = w.players.p1.stock.stein;
+    expect(applyOrder(w, MAP, 'p1', { type: 'build', at: 'france', building: 'festung' }).ok).toBe(true);
+    expect(s0 - w.players.p1.stock.stein).toBe(3600);
+  });
+});
