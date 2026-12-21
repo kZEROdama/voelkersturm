@@ -45,6 +45,7 @@ export function CityStrip({ view, selected, onShow, send }: { view: View; select
               </span>
               {t.jobs.length > 0 && <span className="fine cc-jobs">🔨 {t.jobs.map(j => (j.kind === 'stage' ? `Rathaus ${ROMAN[j.level - 1]}` : j.kind === 'ship' ? 'Schiff' : (j.building === 'werk' ? RES_BUILDING[m.res] : BUILDINGS[j.building!].label) + (BUILDINGS[j.building!]?.max > 1 ? ' ' + ROMAN[j.level - 1] : '')) + ` (${j.left} R)`).join(', ')}</span>}
             </button>
+            <QuickBuild view={view} id={id} t={t} send={send} />
             <Recruit view={view} id={id} t={t} send={send} />
             </div>
           );
@@ -77,6 +78,36 @@ function Recruit({ view, id, t, send }: { view: View; id: string; t: TerritoryVi
         <button className="btn-gold" disabled={!max || n > max} title={why || (n > max ? `Höchstens ${max}` : '')} onClick={() => send({ type: 'recruit', at: id, unit, n })}>Ausbilden</button>
       </div>
       <span className="fine">{UNIT_NAMES[unit][me.stage - 1]} · {RES.filter(k => cost[k]).map(k => `${RES_ICON[k]} ${fmt(cost[k]! * n)}`).join(' ')}{why ? ` · ${why}` : ` · max ${fmt(max)}`}</span>
+    </div>
+  );
+}
+
+const QUICK: { b: Building; icon: string }[] = [{ b: 'mauer', icon: '🧱' }, { b: 'festung', icon: '🏯' }, { b: 'hafen', icon: '⚓' }];
+/** Build walls, fortress and harbour right from the city card. */
+function QuickBuild({ view, id, t, send }: { view: View; id: string; t: TerritoryView; send: (o: Order) => Promise<boolean> }) {
+  const me = view.me!, m = MAP[id];
+  const perk = Object.entries(view.territories).some(([tid, x]) => x.owner === me.id && MAP[tid].perk === 'festung');
+  const items = QUICK.filter(({ b }) => b !== 'hafen' || m.port).filter(({ b }) => !BUILDINGS[b].needs || BUILDINGS[b].needs!.includes(t.city));
+  if (!items.length) return null;
+  return (
+    <div className="cc-build">
+      {items.map(({ b, icon }) => {
+        const def = BUILDINGS[b], have = t.buildings[b] || 0, lvl = have + 1;
+        const job = t.jobs.find(j => j.building === b);
+        const done = have >= def.max;
+        const locked = me.stage < def.minStage;
+        const raw = def.cost(lvl), cost = b === 'festung' && perk ? Object.fromEntries(Object.entries(raw).map(([k, v]) => [k, Math.round((v || 0) * PERK_DISCOUNT)])) : raw;
+        const poor = RES.some(k => (cost[k] || 0) > me.stock[k]);
+        const name = def.label + (def.max > 1 ? ' ' + ROMAN[(done ? have : lvl) - 1] : '');
+        const costText = RES.filter(k => cost[k]).map(k => `${RES_ICON[k]} ${fmt(cost[k]!)}`).join(' ');
+        const title = done ? `${name}: gebaut` : job ? `${name}: im Bau, noch ${job.left} ${job.left === 1 ? 'Runde' : 'Runden'}` : locked ? `${name}: ab Rathaus Stufe ${ROMAN[def.minStage - 1]}` : `${name} bauen: ${costText} · ${def.rounds(lvl)} ${def.rounds(lvl) === 1 ? 'Runde' : 'Runden'}${poor ? ' · zu wenig Rohstoffe' : ''}`;
+        return (
+          <button key={b} className={'cc-bbtn' + (done ? ' done' : job ? ' busy' : '')} disabled={done || !!job || locked || poor} title={title} onClick={() => send({ type: 'build', at: id, building: b })}>
+            <span>{icon} {name}</span>
+            <small>{done ? '✓ gebaut' : job ? `🔨 noch ${job.left} R` : locked ? `ab Stufe ${ROMAN[def.minStage - 1]}` : costText}</small>
+          </button>
+        );
+      })}
     </div>
   );
 }
