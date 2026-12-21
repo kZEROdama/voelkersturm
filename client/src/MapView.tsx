@@ -5,7 +5,7 @@ import { geoDistance, geoGraticule10, geoInterpolate, geoOrthographic, geoPath }
 import type { GeoPermissibleObjects } from 'd3-geo';
 import type { View } from './api';
 import { MAP } from '../../shared/map';
-import { RES_ICON } from '../../shared/rules';
+import { MODE, RES_ICON } from '../../shared/rules';
 
 type Geo = { features: { id: string; geometry: GeoPermissibleObjects }[] };
 type LL = [number, number];
@@ -24,6 +24,13 @@ export function MapView({ view, selected, onSelect, moveFrom, sailFrom, showNumb
   const drag = useRef<{ x: number; y: number; lon: number; lat: number; moved: boolean } | null>(null);
   const svg = useRef<SVGSVGElement>(null);
   useEffect(() => { loadGeo().then(setGeo); }, []);
+  // ships at sea glide on slowly: redraw every second while a fleet is under way
+  const [clock, setClock] = useState(() => Date.now());
+  const sailing = view.armies.some(a => a.sea);
+  useEffect(() => { if (!sailing) return; const t = setInterval(() => setClock(Date.now()), 1000); return () => clearInterval(t); }, [sailing]);
+  const roundMs = MODE[view.world.mode].roundMs;
+  /** Part of the current round already gone (0 … 1), so ships move between round ends. */
+  const roundPart = Math.max(0, Math.min(1, 1 - (view.world.roundEndsAt - clock) / roundMs));
 
   const projection = useMemo(() => geoOrthographic().scale(R0 * cam.z).translate([W / 2, H / 2]).rotate([-cam.lon, -cam.lat]).clipAngle(90).precision(0.4), [cam]);
   const path = useMemo(() => geoPath(projection), [projection]);
@@ -149,7 +156,7 @@ export function MapView({ view, selected, onSelect, moveFrom, sailFrom, showNumb
         })}
         {view.armies.map(a => {
           if (a.sea && MAP[a.sea.port]?.port && MAP[a.target]?.port) {
-            const A = MAP[a.sea.port].port!, B = MAP[a.target].port!, k = 1 - a.sea.left / Math.max(1, a.sea.total);
+            const A = MAP[a.sea.port].port!, B = MAP[a.target].port!, k = Math.min(1, (a.sea.total - a.sea.left + roundPart) / Math.max(1, a.sea.total));
             const at = geoInterpolate(A, B)(k) as LL, ahead = geoInterpolate(A, B)(Math.min(1, k + 0.02)) as LL;
             const [bx, by] = xy(at), [nx, ny] = xy(ahead), show = onFront(at);
             return <g key={a.id} pointerEvents="none">
