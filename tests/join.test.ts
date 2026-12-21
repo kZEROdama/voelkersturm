@@ -124,3 +124,25 @@ describe('live worlds', () => {
     expect(w.players.p1.stock.getreide).toBeGreaterThan(mid);
   });
 });
+
+describe('islands at the start', () => {
+  it('starts realms on a continent and helps island realms of older worlds with a harbour', async () => {
+    const { landmassSize, ISLAND_MAX, fixIslandRealms, addComputer } = await import('../shared/engine');
+    const mass = landmassSize(MAP);
+    for (let s = 1; s <= 30; s++) {
+      const w = createWorld(1, 'Inseln', 'fast', s * 104729, 3, MAP);
+      addPlayer(w, 1, 'Mensch', 'land'); for (let i = 0; i < 5; i++) addComputer(w, 'C' + i, 'land');
+      startWorld(w, MAP, T0);
+      for (const [id, t] of Object.entries(w.territories)) if (t.owner) expect(mass[id]).toBeGreaterThan(ISLAND_MAX);
+    }
+    const w = createWorld(2, 'Alt', 'fast', 5, 1, MAP);
+    addPlayer(w, 1, 'Mensch', 'land'); startWorld(w, MAP, T0);
+    for (const t of Object.values(w.territories)) if (t.owner) { t.owner = null; t.city = 'dorf'; }
+    w.territories.cyprus.owner = 'p1'; w.territories.cyprus.city = 'hauptstadt'; w.territories.cyprus.buildings = {};
+    w.territories['n-cyprus'].buildings = {};
+    w.islandsFixed = false;
+    expect(fixIslandRealms(w, MAP)).toBe(true);
+    expect(w.territories.cyprus.buildings.hafen).toBe(1);
+    expect(w.territories.cyprus.fleet?.trans).toBe(2);
+  });
+});

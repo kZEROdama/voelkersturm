@@ -151,6 +151,7 @@ export function startWorld(w: World, map: GameMap, now: number) {
   const players = Object.values(w.players);
   for (const p of players) if (!placeRealm(w, map, p, r, dist, blocked, capitals)) placeRealm(w, map, p, r, dist, new Set(ownedIds(w)), capitals);
   w.status = 'running';
+  w.islandsFixed = true; // placement already avoids islands
   w.round = 1;
   w.roundEndsAt = nextRoundEnd(w.mode, now);
   if (w.mode === 'live') { w.payoutAt = now + LIVE_PAYOUT_MS; w.payouts = 0; }
@@ -159,8 +160,50 @@ export function startWorld(w: World, map: GameMap, now: number) {
 }
 
 /** Capital far from the given capitals plus (startCities-1) cities nearby. Returns false when there is no free spot. */
+/** Landmasses with fewer territories count as islands: nobody should start stuck there. */
+export const ISLAND_MAX = 5;
+const massCache = new WeakMap<GameMap, Record<string, number>>();
+/** Size of the landmass (territories connected over land) each territory belongs to. */
+export function landmassSize(map: GameMap): Record<string, number> {
+  const hit = massCache.get(map); if (hit) return hit;
+  const size: Record<string, number> = {}, seen = new Set<string>();
+  for (const id of Object.keys(map)) {
+    if (seen.has(id)) continue;
+    const comp = [id], q = [id]; seen.add(id);
+    while (q.length) { const x = q.pop()!; for (const y of map[x].land) if (map[y] && !seen.has(y)) { seen.add(y); comp.push(y); q.push(y); } }
+    for (const x of comp) size[x] = comp.length;
+  }
+  massCache.set(map, size);
+  return size;
+}
+
+/**
+ * Once per world: realms that live only on islands and have no harbour get one with two transporters
+ * (worlds started before islands were avoided at the start).
+ */
+export function fixIslandRealms(w: World, map: GameMap): boolean {
+  if (w.islandsFixed || w.status !== 'running') return false;
+  w.islandsFixed = true;
+  const mass = landmassSize(map);
+  for (const p of Object.values(w.players)) {
+    if (p.out) continue;
+    const own = ownedBy(w, p.id);
+    if (!own.length || own.some(id => mass[id] > ISLAND_MAX) || own.some(id => w.territories[id].buildings.hafen)) continue;
+    const port = own.filter(id => map[id].port).sort((a, b) => cityOrder(w, b) - cityOrder(w, a))[0];
+    if (!port) continue;
+    const t = w.territories[port]; t.buildings.hafen = 1; t.fleet = { trans: Math.max(2, t.fleet?.trans ?? 0), war: t.fleet?.war ?? 0, fishing: t.fleet?.fishing ?? true };
+    w.log.push({ round: w.round, kind: 'bau', text: `${p.realm} erhält einen Hafen mit zwei Transportern in ${map[port].name}, um die Insel verlassen zu können.`, who: [p.id], at: port });
+  }
+  return true;
+}
+const cityOrder = (w: World, id: string) => ({ dorf: 0, stadt: 1, hauptstadt: 2 })[w.territories[id].city];
+
 function placeRealm(w: World, map: GameMap, p: Player, r: () => number, dist: Record<string, Record<string, number>>, blocked: Set<string>, capitals: string[]) {
-  const candidates = Object.keys(map).filter(id => map[id].land.length + map[id].sea.length >= 2 && !blocked.has(id));
+  const mass = landmassSize(map);
+  const free = Object.keys(map).filter(id => map[id].land.length + map[id].sea.length >= 2 && !blocked.has(id));
+  // start on a continent, not on an island (islands only when nothing else is free)
+  const mainland = free.filter(id => mass[id] > ISLAND_MAX);
+  const candidates = mainland.length ? mainland : free;
   if (!candidates.length) return false;
   // capital: far away from the other capitals, with some randomness
   let best = '', bestScore = -1;
@@ -172,7 +215,7 @@ function placeRealm(w: World, map: GameMap, p: Player, r: () => number, dist: Re
   const placed = [best];
   // further cities nearby, preferably 2 steps away so the realm has room
   const ring = Object.entries(dist[best]).filter(([id, d]) => d >= 1 && d <= 4 && !blocked.has(id))
-    .sort((a, b) => Math.abs(a[1] - 2) - Math.abs(b[1] - 2) || r() - 0.5).map(([id]) => id);
+    .sort((a, b) => Number(mass[b[0]] > ISLAND_MAX) - Number(mass[a[0]] > ISLAND_MAX) || Math.abs(a[1] - 2) - Math.abs(b[1] - 2) || r() - 0.5).map(([id]) => id);
   for (const id of ring) { if (placed.length >= w.startCities) break; if (!placed.includes(id)) placed.push(id); }
   placed.forEach((id, i) => {
     const t = w.territories[id];
@@ -180,6 +223,8 @@ function placeRealm(w: World, map: GameMap, p: Player, r: () => number, dist: Re
     t.troops = { nah: i === 0 ? 150 : 60, fern: i === 0 ? 60 : 30, reit: i === 0 ? 20 : 0, bel: 0 };
     t.buildings = i === 0 ? { kaserne: 1 } : {};
   });
+  // a city on an island gets a harbour with two transporters, so the realm is never stuck there
+  for (const id of placed) if (mass[id] <= ISLAND_MAX && map[id].port) { const t = w.territories[id]; t.buildings.hafen = Math.max(1, t.buildings.hafen || 0); t.fleet = { trans: 2, war: 0, fishing: true }; }
   for (const id of placed) { blocked.add(id); for (const n of neighbours(map, id, true)) blocked.add(n); }
   p.capital = best; capitals.push(best);
   return true;
@@ -850,6 +895,7 @@ function ownedContinents(w: World, map: GameMap, owners: string[]) {
 export function tick(w: World, map: GameMap, now: number): number {
   let n = 0;
   let marched = seedHarbours(w, map) ? 1 : 0; // older worlds get their harbours once
+  if (fixIslandRealms(w, map)) marched++;
   if (w.mode === 'live' && w.status === 'running' && w.armies.length) marched += liveMarch(w, map, Math.min(now, w.roundEndsAt));
   marched += livePayouts(w, map, Math.min(now, w.status === 'running' ? w.roundEndsAt : now));
   while (w.status === 'running' && n < 50) {

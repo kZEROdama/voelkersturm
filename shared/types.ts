@@ -77,6 +77,8 @@ export interface World {
   allianceLocked: boolean;
   /** Harbours placed at random when the world was made (every island gets at least one). */
   harboursSeeded?: boolean;
+  /** Island realms of older worlds got their harbour. */
+  islandsFixed?: boolean;
   /** Strength of the computer opponents (missing: 'schwer', like before the setting existed). */
   cpuLevel?: CpuLevel;
   log: LogEntry[];
