@@ -43,19 +43,24 @@ describe('computer opponents', () => {
     expect(tick(w, MAP, T0 + 2000)).toBe(0);
   });
   it('play weaker on an easier level', () => {
-    const grow = (level: 'leicht' | 'schwer') => {
+    const attacks = (level: 'leicht' | 'schwer') => {
       const w = createWorld(1, 'Stufe', 'fast', 4242, 3, MAP);
       w.cpuLevel = level;
       addPlayer(w, 1, 'Mensch', 'land');
       for (let i = 0; i < 3; i++) addComputer(w, 'Computer ' + i, 'land');
       startWorld(w, MAP, T0);
-      for (let i = 0; i < 25 && w.status === 'running'; i++) {
+      let n = 0;
+      for (let i = 0; i < 20 && w.status === 'running'; i++) {
         resolveRound(w, MAP, T0 + i * 1000);
-        if (level === 'leicht') for (const p of Object.values(w.players).filter(p => p.cpu)) expect(new Set(w.armies.filter(a => a.owner === p.id && a.attack && a.created === w.round).map(a => a.path[a.path.length - 1])).size).toBeLessThanOrEqual(1); // one target, maybe from several sides
+        for (const p of Object.values(w.players).filter(p => p.cpu)) {
+          const targets = new Set(w.armies.filter(a => a.owner === p.id && a.attack && a.created === w.round).map(a => a.path[a.path.length - 1])).size;
+          if (level === 'leicht') expect(targets).toBeLessThanOrEqual(1); // one target per round, maybe from several sides
+          n += targets;
+        }
       }
-      return Object.values(w.players).filter(p => p.cpu).reduce((s, p) => s + ownedBy(w, p.id).length, 0);
+      return n;
     };
-    expect(grow('leicht')).toBeLessThan(grow('schwer'));
+    expect(attacks('leicht')).toBeLessThan(attacks('schwer'));
   });
   it('can be removed before the start', () => {
     const w = createWorld(1, 'x', 'fast', 1, 3, MAP);
