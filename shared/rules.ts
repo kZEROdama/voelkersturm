@@ -62,7 +62,28 @@ export const CITY_PROD: Record<CityKind, number> = { dorf: 1, stadt: 1.5, haupts
 export const TRAIN_PER_ROUND: Record<CityKind, number> = { dorf: 20, stadt: 60, hauptstadt: 120 };
 export const BARRACKS_TRAIN_BONUS = 0.5; // +50 % per Kaserne level above 1
 
-export type Building = 'werk' | 'kaserne' | 'mauer' | 'festung' | 'hafen' | 'fischerei' | 'stadtrechte';
+// ---------- world wonders (side quest for everybody, besides the secret mission) ----------
+/** Every wonder stands on one territory. Whoever owns 3 finished wonders at the end of a round wins. */
+export const WONDERS: Record<string, { name: string; icon: string }> = {
+  egypt: { name: 'Pyramiden von Gizeh', icon: '🔺' },
+  greece: { name: 'Akropolis', icon: '🏛️' },
+  italy: { name: 'Kolosseum', icon: '🏟️' },
+  france: { name: 'Eiffelturm', icon: '🗼' },
+  'united-kingdom': { name: 'Stonehenge', icon: '🪨' },
+  china: { name: 'Chinesische Mauer', icon: '🧱' },
+  india: { name: 'Taj Mahal', icon: '🕌' },
+  cambodia: { name: 'Angkor Wat', icon: '🛕' },
+  japan: { name: 'Burg Himeji', icon: '🏯' },
+  peru: { name: 'Machu Picchu', icon: '⛰️' },
+  'united-states-of-america': { name: 'Freiheitsstatue', icon: '🗽' },
+  australia: { name: 'Opernhaus Sydney', icon: '🎭' }
+};
+export const WONDER_GOAL = 3;
+export const WONDER_STAGE = 5;
+export const WONDER_ROUNDS = 6;
+export const WONDER_COST: Partial<Stock> = { holz: 10000, stein: 14000, eisen: 6000, gold: 14000 };
+
+export type Building = 'werk' | 'kaserne' | 'mauer' | 'festung' | 'hafen' | 'fischerei' | 'stadtrechte' | 'wunder';
 export const BUILDINGS: Record<Building, { label: string; text: string; max: number; minStage: number; stageFor?: (lvl: number) => number; cost: (lvl: number) => Partial<Stock>; rounds: (lvl: number) => number; needs?: CityKind[] }> = {
   werk: { label: 'Rohstoffgebäude', text: 'Ein Rohstoffgebäude pro Gebiet. Jede Stufe +25 % auf die Spezialität. Wird das Gebiet erobert, sinkt es um eine Stufe.', max: 5, minStage: 1, stageFor: l => WERK_STAGE[l - 1], cost: l => WERK_COST[l - 1], rounds: l => l },
   stadtrechte: { label: 'Stadtrechte', text: 'Macht aus dem Dorf eine Stadt: 200 Plätze, mehr Ernte, schnellere Ausbildung.', max: 1, minStage: 1, cost: () => ({ holz: 1500, stein: 1200, gold: 500 }), rounds: () => 3, needs: ['dorf'] },
@@ -70,6 +91,7 @@ export const BUILDINGS: Record<Building, { label: string; text: string; max: num
   mauer: { label: 'Stadtmauer', text: '+20 % Verteidigung. Ab 5 Belagerungsgeräten wirkungslos. Wird bei einer Eroberung zerstört.', max: 1, minStage: 2, cost: () => ({ stein: 2000, holz: 500 }), rounds: () => 3 },
   festung: { label: 'Festung', text: '+40 % Verteidigung und 200 Plätze mehr. Wird bei einer Eroberung zerstört.', max: 1, minStage: 6, cost: () => ({ stein: 4000, eisen: 1500, gold: 1000 }), rounds: () => 5, needs: ['stadt', 'hauptstadt'] },
   hafen: { label: 'Hafen', text: 'Liegeplätze für Schiffe: 5 pro Stufe, höchstens Stufe 5. Nur an der Küste.', max: 5, minStage: 2, cost: l => (l === 1 ? { holz: 1200, stein: 800 } : { holz: (l - 1) * 600 + 600, stein: (l - 1) * 400 + 400 }), rounds: l => (l === 1 ? 2 : l) },
+  wunder: { label: 'Weltwunder', text: 'Sehr teuer. Bleibt bei einer Eroberung stehen und gehört dann dem Eroberer. Wer 3 Weltwunder besitzt, gewinnt das Spiel.', max: 1, minStage: WONDER_STAGE, cost: () => WONDER_COST, rounds: () => WONDER_ROUNDS },
   fischerei: { label: 'Fischerei', text: 'Jede Stufe bringt ein Fischerboot. Boote draußen fangen je 40 Nahrung pro Runde und belegen keine Liegeplätze.', max: 5, minStage: 2, cost: l => FISH_COST[l - 1], rounds: l => l }
 };
 

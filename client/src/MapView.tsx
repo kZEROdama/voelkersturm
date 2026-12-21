@@ -5,7 +5,7 @@ import { geoDistance, geoGraticule10, geoInterpolate, geoOrthographic, geoPath }
 import type { GeoPermissibleObjects } from 'd3-geo';
 import type { View } from './api';
 import { MAP } from '../../shared/map';
-import { MODE, RES_ICON } from '../../shared/rules';
+import { MODE, RES_ICON, WONDERS } from '../../shared/rules';
 
 type Geo = { features: { id: string; geometry: GeoPermissibleObjects }[] };
 type LL = [number, number];
@@ -111,6 +111,7 @@ export function MapView({ view, selected, onSelect, moveFrom, sailFrom, showNumb
           <radialGradient id="shade" cx="40%" cy="35%" r="68%"><stop offset="0.55" stopColor="#000" stopOpacity="0" /><stop offset="1" stopColor="#000" stopOpacity="0.35" /></radialGradient>
           <marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="4" markerHeight="4" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#f3d48a" /></marker>
           {view.players.map(p => <marker key={p.id} id={'arrow-' + p.id} viewBox="0 0 10 10" refX="7" refY="5" markerWidth="3.2" markerHeight="3.2" orient="auto"><path d="M0 0 L10 5 L0 10 z" fill={p.color} stroke="#0f1720" strokeWidth="1" /></marker>)}
+          <radialGradient id="wonderglow"><stop offset="0" stopColor="#fff3b0" stopOpacity="0.95" /><stop offset="0.45" stopColor="#f3c74a" stopOpacity="0.55" /><stop offset="1" stopColor="#f3c74a" stopOpacity="0" /></radialGradient>
         </defs>
         <rect width={W} height={H} fill="#0a1118" />
         <path d={path({ type: 'Sphere' }) || ''} fill="url(#ocean)" />
@@ -180,6 +181,19 @@ export function MapView({ view, selected, onSelect, moveFrom, sailFrom, showNumb
               <text x={5 * u} y={3.6 * u} fontSize={10 * u} textAnchor="middle" fill="#2a1d10" fontWeight="700">{tlabel}</text>
             </g>}
             {pct >= 62 && <text y={36 * u} fontSize={8 * u} textAnchor="middle" className="mapname">{m.name}</text>}
+          </g>;
+        })}
+        {Object.entries(WONDERS).map(([id, wd]) => {
+          // world wonders: grey site until built, a turning ring while it is being built, glowing gold when finished
+          const m = MAP[id], tv = view.territories[id]; if (!m || !tv || !onFront(m.center)) return null;
+          const [x0, y0] = xy(m.center), x = x0 - 30 * us, y = y0 - 10 * us, own = tv.owner ? color[tv.owner] : '#8a96a3';
+          const who = tv.owner ? view.players.find(p => p.id === tv.owner)?.realm : null;
+          return <g key={'w' + id} transform={`translate(${x} ${y})`} className={'wonder' + (tv.wonder === 2 ? ' lit' : tv.wonder === 1 ? ' building' : '')} onClick={() => click(id)} style={{ cursor: 'pointer' }}>
+            <title>{`Weltwunder: ${wd.name} (${m.name}) · ${tv.wonder === 2 ? 'erbaut' + (who ? ' von ' + who : '') : tv.wonder === 1 ? 'im Bau' + (who ? ' von ' + who : '') : 'noch nicht gebaut'}`}</title>
+            {tv.wonder === 2 && <circle className="wonder-halo" r={30 * us} fill="url(#wonderglow)" />}
+            <circle r={12.5 * us} fill={tv.wonder === 2 ? '#2a1d08' : '#0f1720'} fillOpacity={tv.wonder === 2 ? 1 : 0.8} stroke={tv.wonder === 2 ? '#f3c74a' : own} strokeWidth={(tv.wonder === 2 ? 2.2 : 1.4) * us} strokeDasharray={tv.wonder === 2 ? undefined : `${3 * us} ${2.5 * us}`} className={tv.wonder === 1 ? 'wonder-ring' : undefined} />
+            <text y={5.4 * us} fontSize={15 * us} textAnchor="middle" opacity={tv.wonder === 2 ? 1 : tv.wonder === 1 ? 0.8 : 0.45}>{wd.icon}</text>
+            {pct >= 62 && <text y={-17 * us} fontSize={8 * us} textAnchor="middle" className="mapname" opacity={0.9}>{wd.name}</text>}
           </g>;
         })}
         {view.armies.map(a => {

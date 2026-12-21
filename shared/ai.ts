@@ -1,5 +1,5 @@
 // Computer opponents: one simple, readable plan per round. Uses only the normal orders, so the computer follows the same rules as people.
-import { CPU_LEVEL, BUILDINGS, MAX_ALLIANCE, MODE, RES, SHIPS, SOLDIERS_PER_TRANSPORT, STORAGE_CAP, UNITS, UNIT_COST, stageCost } from './rules';
+import { CPU_LEVEL, BUILDINGS, MAX_ALLIANCE, MODE, RES, SHIPS, SOLDIERS_PER_TRANSPORT, STORAGE_CAP, UNITS, UNIT_COST, WONDERS, stageCost } from './rules';
 import type { Stock, Troops, Unit } from './rules';
 import type { World } from './types';
 import { allianceAction, applyOrder, berths, berthsUsed, capacity, forecast, friendly, generalsFree, neighbours, ownedBy, seaRounds, total, trainLimit } from './engine';
@@ -43,6 +43,11 @@ export function aiTurn(w: World, map: GameMap, pid: string) {
     const landTargets = mine.some(id => map[id].land.some(n => !friendly(w, pid, w.territories[n].owner)));
     const coast = mine.filter(id => map[id].port && !harbourAt(id)).sort((a, b) => total(w.territories[b].troops) - total(w.territories[a].troops))[0];
     if (coast && (!landTargets || canPay(p.stock, BUILDINGS.hafen.cost(1), 3))) applyOrder(w, map, pid, { type: 'build', at: coast, building: 'hafen' });
+  }
+  // world wonders: medium and hard computers build one when they hold the site and are rich (only one at a time)
+  if (L.sea && p.stage >= BUILDINGS.wunder.minStage && !mine.some(id => w.territories[id].jobs.some(j => j.building === 'wunder'))) {
+    const site = mine.find(id => WONDERS[id] && !w.territories[id].buildings.wunder);
+    if (site && canPay(p.stock, BUILDINGS.wunder.cost(1), 1.2)) applyOrder(w, map, pid, { type: 'build', at: site, building: 'wunder' });
   }
   // town rights for border villages: villages hold only 50 soldiers
   for (const id of mine) {

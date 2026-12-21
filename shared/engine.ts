@@ -5,7 +5,7 @@ import {
   RES, SIEGE_BREAK, SPEED, STAGE_POWER, START_STOCK, STORAGE_CAP, STRONG_VS, TERRAIN_BONUS, TIMEZONE, TRAIN_PER_ROUND, UNITS, UNIT_COST, UNIT_LABEL,
   WALL_BONUS, generals, stageCost, CITY_LABEL, ROMAN, STAGE_NAMES, MISSIONS,
   SHIPS, BERTHS_PER_LEVEL, SOLDIERS_PER_TRANSPORT, FISH_FOOD, SEA_FACTOR, MAX_SEA_ROUNDS, shipKm, CART_SIZE, CART_MAX_ROUND, CART_BONUS, CART_ROUNDS, RES_LABEL,
-  RES_BUILDING, WERK_BONUS, MINE_PERK, PERK_DISCOUNT, LIVE_STEP_MS, LIVE_BATTLE_MS, LIVE_PAYOUT_MS
+  RES_BUILDING, WERK_BONUS, MINE_PERK, PERK_DISCOUNT, LIVE_STEP_MS, LIVE_BATTLE_MS, LIVE_PAYOUT_MS, WONDERS, WONDER_GOAL
 } from './rules';
 import seaData from './sea-routes.json';
 import type { Building, MissionType, Mode, Perk, Res, Ship, Stock, Troops, Unit } from './rules';
@@ -373,6 +373,7 @@ export function applyOrder(w: World, map: GameMap, pid: string, o: Order): Resul
     const needStage = b.stageFor ? b.stageFor(lvl) : b.minStage;
     if (p.stage < needStage) return fail(`${o.building === 'werk' ? RES_BUILDING[map[at].res] + ' ' + lvl : b.label} braucht Rathaus Stufe ${ROMAN[needStage - 1]}.`);
     if (o.building === 'hafen' && !map[at].port) return fail('Ein Hafen geht nur an der Küste.');
+    if (o.building === 'wunder' && !WONDERS[at]) return fail('Hier steht kein Weltwunder.');
     if (o.building === 'fischerei' && !t.buildings.hafen) return fail('Eine Fischerei braucht zuerst einen Hafen.');
     if (t.jobs.some(j => j.building === o.building)) return fail(`${b.label} wird hier schon gebaut.`);
     if (t.jobs.filter(j => j.kind === 'building').length >= 2) return fail('Hier laufen schon 2 Bauaufträge.');
@@ -400,7 +401,7 @@ export function applyOrder(w: World, map: GameMap, pid: string, o: Order): Resul
   if (o.type === 'raze') {
     if (t.city === 'dorf' || t.ruin) return fail('Hier gibt es keine Stadt zum Schleifen.');
     if (!t.taken) return fail('Schleifen kannst du nur eroberte Städte.');
-    t.city = 'dorf'; t.ruin = true; t.buildings = {}; t.jobs = [];
+    t.city = 'dorf'; t.ruin = true; t.buildings = t.buildings.wunder ? { wunder: 1 } : {}; t.jobs = []; // a world wonder survives
     p.razed++;
     w.log.push({ round: w.round, kind: 'kampf', text: `${p.realm} schleift die Stadt in ${map[at].name}.`, who: [pid], at });
     return { ok: true, text: `Die Stadt in ${map[at].name} ist geschleift. Zerstörte Städte: ${p.razed}.` };
@@ -690,6 +691,7 @@ export function resolveRound(w: World, map: GameMap, now: number) {
       if (j.kind === 'stage') { p.stage = Math.max(p.stage, j.level); log({ kind: 'bau', text: `${p.realm} erreicht Rathaus Stufe ${ROMAN[j.level - 1]} · ${STAGE_NAMES[j.level - 1]}.`, who: [p.id] }); }
       else if (j.kind === 'ship' && j.ship) fleetOf(t)[j.ship]++;
       else if (j.building === 'stadtrechte') { t.city = 'stadt'; t.ruin = false; log({ kind: 'bau', text: `${map[id].name} erhält Stadtrechte (${p.realm}).`, who: [p.id], at: id }); }
+      else if (j.building === 'wunder') { t.buildings.wunder = 1; log({ kind: 'welt', text: `${p.realm} vollendet das Weltwunder ${WONDERS[id]?.name ?? ''} in ${map[id].name}! (${wondersOf(w, p.id).length} von ${WONDER_GOAL})`, who: [p.id], at: id }); }
       else if (j.building) t.buildings[j.building] = j.level;
     }
     t.jobs = t.jobs.filter(j => j.left > 0);
@@ -878,6 +880,15 @@ export function checkWinner(w: World, map: GameMap, log: (e: Omit<LogEntry, 'rou
   if (w.status !== 'running') return;
   const active = Object.values(w.players).filter(p => !p.out);
   let winners: { p: Player; team: string[] }[] = [];
+  // side quest for everybody: 3 finished world wonders win, before any mission
+  const builders = active.filter(p => wondersOf(w, p.id).length >= WONDER_GOAL).sort((a, b) => wondersOf(w, b.id).length - wondersOf(w, a.id).length || ownedBy(w, b.id).length - ownedBy(w, a.id).length);
+  if (builders.length) {
+    const p = builders[0];
+    w.status = 'ended';
+    w.winner = { players: [p.id], mission: p.mission, round: w.round, wonders: true };
+    log({ kind: 'mission', text: `${p.realm} besitzt ${wondersOf(w, p.id).length} Weltwunder und gewinnt das Spiel!`, who: [p.id] });
+    return;
+  }
   for (const p of active) {
     const m = missionProgress(w, map, p.id);
     if (!m.done) continue;
@@ -893,6 +904,8 @@ export function checkWinner(w: World, map: GameMap, log: (e: Omit<LogEntry, 'rou
   w.winner = { players: win.team, mission: win.p.mission, round: w.round };
   log({ kind: 'mission', text: `${win.p.realm} erfüllt die Mission «${MISSIONS[win.p.mission].title}». ${win.team.length > 1 ? 'Sieg für die ganze Allianz.' : 'Sieg!'}`, who: win.team });
 }
+/** Finished world wonders a player owns. */
+export const wondersOf = (w: World, pid: string) => Object.keys(WONDERS).filter(id => w.territories[id]?.owner === pid && w.territories[id].buildings.wunder);
 function ownedContinents(w: World, map: GameMap, owners: string[]) {
   const conts = [...new Set(Object.values(map).map(t => t.continent))];
   return conts.filter(c => Object.values(map).filter(t => t.continent === c).every(t => owners.includes(w.territories[t.id].owner ?? ''))).length;

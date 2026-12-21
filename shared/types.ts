@@ -84,7 +84,7 @@ export interface World {
   /** Strength of the computer opponents (missing: 'schwer', like before the setting existed). */
   cpuLevel?: CpuLevel;
   log: LogEntry[];
-  winner: { players: string[]; mission: MissionType; round: number } | null;
+  winner: { players: string[]; mission: MissionType; round: number; wonders?: boolean } | null;
   nextId: number;
   voyages?: Voyage[];          // empty ships on the way home
   carts?: Cart[];              // trade carts on the road

@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import type { View } from './api';
 import { MAP } from '../../shared/map';
-import { BERTHS_PER_LEVEL, FISH_FOOD, SHIPS, BUILDINGS, PERK_DISCOUNT, RES, RES_BUILDING, RES_ICON, ROMAN, UNITS, UNIT_COST, UNIT_ICON, UNIT_LABEL, UNIT_NAMES } from '../../shared/rules';
+import { BERTHS_PER_LEVEL, FISH_FOOD, SHIPS, BUILDINGS, PERK_DISCOUNT, RES, RES_BUILDING, RES_ICON, ROMAN, WONDERS, UNITS, UNIT_COST, UNIT_ICON, UNIT_LABEL, UNIT_NAMES } from '../../shared/rules';
 import type { Building, Ship, Unit } from '../../shared/rules';
 import type { Order } from '../../shared/types';
 import type { TerritoryView } from '../../shared/view';
@@ -97,6 +97,7 @@ function QuickBuild({ view, id, t, send }: { view: View; id: string; t: Territor
     { b: 'festung' as Building, icon: '🏯', label: 'Festung' },
     ...(m.port ? [{ b: 'hafen' as Building, icon: '⚓', label: 'Hafen' }] : []),
     ...(t.buildings.hafen ? [{ b: 'fischerei' as Building, icon: '🎣', label: 'Fischerei' }] : []),
+    ...(WONDERS[id] ? [{ b: 'wunder' as Building, icon: WONDERS[id].icon, label: WONDERS[id].name }] : []),
   ].filter(({ b }) => !BUILDINGS[b].needs || BUILDINGS[b].needs!.includes(t.city));
   const lvlName = (b: Building, l: number) => BUILDINGS[b].max > 1 ? ' ' + ROMAN[l - 1] : '';
   const fleet = t.fleet ?? { trans: 0, war: 0, fishing: true };
@@ -114,7 +115,7 @@ function QuickBuild({ view, id, t, send }: { view: View; id: string; t: Territor
           const name = label + lvlName(b, done ? have : lvl);
           const title = done ? `${label}${lvlName(b, have)}: fertig` : job ? `${name}: im Bau, noch ${job.left} ${job.left === 1 ? 'Runde' : 'Runden'}` : locked ? `${name}: ab Rathaus Stufe ${ROMAN[need - 1]}` : `${name} bauen: ${costLine(cost)} · ${def.rounds(lvl)} ${def.rounds(lvl) === 1 ? 'Runde' : 'Runden'} · ${def.text}${poor(cost) ? ' · zu wenig Rohstoffe' : ''}`;
           return (
-            <button key={b} className={'cc-bbtn' + (done ? ' done' : job ? ' busy' : '')} disabled={done || !!job || locked || poor(cost)} title={title} onClick={() => send({ type: 'build', at: id, building: b })}>
+            <button key={b} className={'cc-bbtn' + (b === 'wunder' ? ' wonderbtn' : '') + (done ? ' done' : job ? ' busy' : '')} disabled={done || !!job || locked || poor(cost)} title={title} onClick={() => send({ type: 'build', at: id, building: b })}>
               <span>{icon} {name}</span>
               <small>{done ? '✓ fertig' : job ? `🔨 noch ${job.left} R` : locked ? `ab Stufe ${ROMAN[need - 1]}` : costLine(cost)}</small>
             </button>

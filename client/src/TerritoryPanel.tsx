@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import type { View } from './api';
 import { MAP } from '../../shared/map';
-import { BUILDINGS, CITY_LABEL, CONTINENTS, FORTRESS_BONUS, RES, RES_ICON, SIEGE_BREAK, TERRAIN_BONUS, TERRAIN_LABEL, UNITS, UNIT_ICON, UNIT_LABEL, WALL_BONUS, ROMAN, HARVEST_BASE, HARVEST_MISS, CITY_PROD, RES_LABEL, PERK_TEXT, RES_BUILDING } from '../../shared/rules';
+import { BUILDINGS, CITY_LABEL, CONTINENTS, FORTRESS_BONUS, RES, RES_ICON, SIEGE_BREAK, TERRAIN_BONUS, TERRAIN_LABEL, UNITS, UNIT_ICON, UNIT_LABEL, WALL_BONUS, ROMAN, HARVEST_BASE, HARVEST_MISS, CITY_PROD, RES_LABEL, PERK_TEXT, RES_BUILDING, WONDERS, WONDER_GOAL } from '../../shared/rules';
 import type { Building, Troops } from '../../shared/rules';
 import { combatRound, specialityBoost, stageMult } from '../../shared/engine';
 import type { Order } from '../../shared/types';
@@ -27,6 +27,7 @@ export function TerritoryPanel({ view, id, send, moveFrom, setMoveFrom }: { view
       <p className="fine">{CITY_LABEL[t.city]}{t.ruin ? ' (Ruine)' : ''} · {TERRAIN_LABEL[m.terrain]}{TERRAIN_BONUS[m.terrain] ? ` (+${TERRAIN_BONUS[m.terrain] * 100} % Verteidigung)` : ''} · {CONTINENTS[m.continent]}{m.port ? (t.buildings.hafen ? ` · ⚓ Hafen ${t.buildings.hafen}` : ' · Küste') : ''} · Losnummer <b>{t.number}</b></p>
       <p className="speciality">Spezialität <b>{RES_ICON[m.res]} {RES_LABEL[m.res]}</b> (40 %) · daneben {RES_ICON[m.res2]} {RES_LABEL[m.res2]} (20 %)</p>
       {m.perk && <p className="perk">★ Regionaler Vorteil: {PERK_TEXT[m.perk]}{m.perk !== 'minen' ? ', für dein ganzes Reich, solange du das Gebiet hältst' : ''}</p>}
+      {WONDERS[id] && <p className={'wonderinfo' + (t.wonder === 2 ? ' lit' : '')}>{WONDERS[id].icon} Weltwunder <b>{WONDERS[id].name}</b>: {t.wonder === 2 ? `erbaut${owner ? ', gehört ' + owner.realm : ''}` : t.wonder === 1 ? `im Bau${owner ? ' bei ' + owner.realm : ''}` : 'noch nicht gebaut'}. Wer {WONDER_GOAL} Weltwunder besitzt, gewinnt.{mine && t.wonder === 0 ? ' Bauen kannst du es unten in deiner Stadtkarte.' : ''}</p>}
       <div className="harvest">
         {RES.map(k => <div key={k} className={k === m.res ? 'main' : ''} title={`${k}: ${hitHarvest(k, false)} pro Runde, ${hitHarvest(k, true)} wenn die ${t.number} gezogen wird`}><span>{RES_ICON[k]}</span><b>{hitHarvest(k, false)}</b><small>/{hitHarvest(k, true)}</small></div>)}
       </div>

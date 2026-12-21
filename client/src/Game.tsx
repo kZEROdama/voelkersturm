@@ -11,7 +11,7 @@ import { HarbourPanel } from './Harbour';
 import { KingDrop } from './KingDrop';
 import { AllianceChat, Chat } from './AllianceChat';
 import { MAP } from '../../shared/map';
-import { CPU_LEVEL, MISSIONS, MODE, RES, RES_ICON, RES_LABEL, ROMAN, STAGE_NAMES } from '../../shared/rules';
+import { CPU_LEVEL, MISSIONS, MODE, RES, RES_ICON, RES_LABEL, ROMAN, STAGE_NAMES, WONDERS, WONDER_GOAL } from '../../shared/rules';
 import type { CpuLevel, MissionType } from '../../shared/rules';
 import type { Order } from '../../shared/types';
 import { clock, countdown, fmt } from './util';
@@ -89,10 +89,11 @@ export function Game({ id, me, onBack }: { id: number; me: Me; onBack: () => voi
           <span className="chip" style={{ borderColor: my.color }}>{my.realm}</span>
           {RES.map(k => <span key={k} className="res inc" title={`${RES_LABEL[k]}: im Schnitt +${fmt(my.income[k])} pro ${w.mode === 'live' ? 'Minute' : 'Runde'} (je nach gezogenen Losnummern)`}>{RES_ICON[k]} {fmt(my.stock[k])}<small>+{fmt(my.income[k])}/{w.mode === 'live' ? 'min' : 'Runde'}</small></span>)}
           <span className="res">Rathaus {ROMAN[my.stage - 1]} · {STAGE_NAMES[my.stage - 1]}</span>
+          <span className="res" title={`Weltwunder: Wer ${WONDER_GOAL} besitzt, gewinnt das Spiel, egal welche Mission.`}>🏛️ Weltwunder {view.players.find(p => p.id === my.id)?.wonders ?? 0} / {WONDER_GOAL}</span>
           <span className="res">Mission {MISSIONS[my.mission].icon} {my.missionText}</span>
         </div>
       )}
-      {w.status === 'ended' && w.winner && <div className="banner">🏆 Spielende in Runde {w.winner.round}: {w.winner.players.map(p => view.players.find(x => x.id === p)?.realm).join(', ')} {w.winner.players.length > 1 ? 'gewinnen' : 'gewinnt'} mit der Mission «{MISSIONS[w.winner.mission].title}».</div>}
+      {w.status === 'ended' && w.winner && <div className="banner">🏆 Spielende in Runde {w.winner.round}: {w.winner.players.map(p => view.players.find(x => x.id === p)?.realm).join(', ')} {w.winner.players.length > 1 ? 'gewinnen' : 'gewinnt'} {w.winner.wonders ? `mit ${WONDER_GOAL} Weltwundern` : `mit der Mission «${MISSIONS[w.winner.mission].title}»`}.</div>}
       {!my && w.status === 'running' && <JoinRunning id={id} name={w.name} round={w.round} reload={load} />}
       {inviteOpen && my && w.status === 'running' && <div className="panel wide invitepanel"><button className="btn-ghost-dark small closer" onClick={() => setInviteOpen(false)}>Schliessen</button><InviteFriends id={id} worldName={w.name} running /></div>}
       {my?.out && <div className="banner bad">Dein Reich ist ausgeschieden ({my && view.players.find(p => p.id === my.id)?.outReason}). Du kannst weiter zuschauen.</div>}
@@ -156,8 +157,15 @@ export function Game({ id, me, onBack }: { id: number; me: Me; onBack: () => voi
       {tab === 'rangliste' && (
         <div className="panel wide">
           <h2 className="serif">Rangliste · Anteil der Welt</h2>
-          <table className="table"><thead><tr><th>#</th><th>Reich</th><th>Allianz</th><th>Gebiete</th><th>Städte</th><th>Rathaus</th><th>Anteil</th></tr></thead>
-            <tbody>{ranking.map((p, i) => <tr key={p.id} className={p.out ? 'out' : ''}><td>{i + 1}</td><td><span className="dot" style={{ background: p.color }} />{p.realm}{p.cpu || p.auto ? ' (Computer)' : ''}{p.out ? ` · ${p.outReason}` : ''}</td><td>{view.alliances.find(a => a.id === p.alliance)?.name ?? '–'}</td><td>{p.territories}</td><td>{p.cities}</td><td>{ROMAN[p.stage - 1]}</td><td>{Math.round((p.territories / w.totalTerritories) * 100)} %</td></tr>)}</tbody></table>
+          <table className="table"><thead><tr><th>#</th><th>Reich</th><th>Allianz</th><th>Gebiete</th><th>Städte</th><th>Rathaus</th><th>Wunder</th><th>Anteil</th></tr></thead>
+            <tbody>{ranking.map((p, i) => <tr key={p.id} className={p.out ? 'out' : ''}><td>{i + 1}</td><td><span className="dot" style={{ background: p.color }} />{p.realm}{p.cpu || p.auto ? ' (Computer)' : ''}{p.out ? ` · ${p.outReason}` : ''}</td><td>{view.alliances.find(a => a.id === p.alliance)?.name ?? '–'}</td><td>{p.territories}</td><td>{p.cities}</td><td>{ROMAN[p.stage - 1]}</td><td>{p.wonders ? `🏛️ ${p.wonders}` : "–"}</td><td>{Math.round((p.territories / w.totalTerritories) * 100)} %</td></tr>)}</tbody></table>
+          <h3 className="serif">🏛️ Weltwunder · {WONDER_GOAL} besitzen gewinnt</h3>
+          <div className="wonderlist">{Object.entries(WONDERS).map(([tid, wd]) => {
+            const tv = view.territories[tid], o = view.players.find(p => p.id === tv?.owner);
+            return <button key={tid} className={'wonderrow' + (tv?.wonder === 2 ? ' lit' : '')} onClick={() => show(tid)}>
+              <span className="wi">{wd.icon}</span><span><b>{wd.name}</b><small>{MAP[tid].name} · {tv?.wonder === 2 ? 'erbaut' : tv?.wonder === 1 ? 'im Bau' : 'frei'}{o ? ' · ' + o.realm : ''}</small></span>
+            </button>;
+          })}</div>
           <p className="fine">Missionen bleiben geheim bis zum Spielende.{w.status === 'ended' ? ' ' + view.players.map(p => `${p.realm}: ${p.mission ? MISSIONS[p.mission as MissionType].title : '?'}`).join(' · ') : ''}</p>
         </div>
       )}

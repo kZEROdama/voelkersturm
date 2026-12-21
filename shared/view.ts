@@ -1,5 +1,5 @@
 // What one player is allowed to see of a world (fog of war).
-import { citiesOf, generalsFree, incomeOf, liveEta, missionProgress, ownedBy, total, trainLimit, capacity } from './engine';
+import { wondersOf, citiesOf, generalsFree, incomeOf, liveEta, missionProgress, ownedBy, total, trainLimit, capacity } from './engine';
 import type { GameMap } from './engine';
 import { MODE, PC_LIMIT, generals } from './rules';
 import type { Building, CityKind, CpuLevel, MissionType, Mode, Stock, Troops } from './rules';
@@ -16,9 +16,11 @@ export interface TerritoryView {
   harbour: number;
   /** Walls, visible to everybody: 0 none, 1 Stadtmauer, 2 Festung. */
   wall: number;
+  /** World wonder on this territory, public: 0 not built, 1 under construction, 2 finished. */
+  wonder: number;
 }
 export interface ArmyView { id: string; owner: string; troops: Troops | null; size: number | null; from: string; at: string; target: string; path: string[]; attack: boolean; battleRounds: number; own: boolean; sea: { port: string; trans: number; war: number; left: number; total: number } | null; eta: number | null }
-export interface PlayerView { id: string; realm: string; color: string; alliance: string | null; territories: number; cities: number; stage: number; out: boolean; outReason?: string; ready: boolean; auto: boolean; cpu: boolean; mission: MissionType | null }
+export interface PlayerView { id: string; realm: string; color: string; alliance: string | null; territories: number; cities: number; stage: number; out: boolean; outReason?: string; ready: boolean; auto: boolean; cpu: boolean; mission: MissionType | null; wonders: number }
 export interface WorldView {
   world: { id: number; name: string; mode: Mode; status: World['status']; round: number; roundEndsAt: number; payoutAt: number | null; dice: [number, number] | null; allianceLocked: boolean; lockRound: number; cpuLevel: CpuLevel; startCities: number; winner: World['winner']; totalTerritories: number };
   me: null | { id: string; realm: string; color: string; stock: Stock; stage: number; capital: string | null; mission: MissionType; missionText: string; missionValue: number; missionGoal: number; alliance: string | null; retreat: number; ready: boolean; out: boolean; generals: number; generalsFree: number; razed: number; income: Stock };
@@ -47,7 +49,8 @@ export function viewFor(w: World, map: GameMap, pid: string | null): WorldView {
     territories[id] = {
       owner: t.owner, city: t.city, ruin: t.ruin, number: w.numbers[id] ?? 0, visible: vis,
       troops: vis ? t.troops : null, buildings: vis ? t.buildings : {}, jobs: mine ? t.jobs : [], training: mine ? t.training : {},
-      capacity: capacity(w, id), trainLimit: trainLimit(t), taken: t.taken, fleet: vis && t.fleet ? t.fleet : null, harbour: t.buildings.hafen || 0, wall: t.buildings.festung ? 2 : t.buildings.mauer ? 1 : 0
+      capacity: capacity(w, id), trainLimit: trainLimit(t), taken: t.taken, fleet: vis && t.fleet ? t.fleet : null, harbour: t.buildings.hafen || 0, wall: t.buildings.festung ? 2 : t.buildings.mauer ? 1 : 0,
+      wonder: t.buildings.wunder ? 2 : t.jobs.some(j => j.building === 'wunder') ? 1 : 0
     };
   }
   // every move is public (arrow from where it comes, where it goes and how many march); only the kind of troops stays secret
@@ -60,7 +63,7 @@ export function viewFor(w: World, map: GameMap, pid: string | null): WorldView {
   return {
     world: { id: w.id, name: w.name, mode: w.mode, status: w.status, round: w.round, roundEndsAt: w.roundEndsAt, payoutAt: w.mode === 'live' ? w.payoutAt ?? null : null, dice: w.dice, allianceLocked: w.allianceLocked, cpuLevel: w.cpuLevel ?? 'schwer', lockRound: MODE[w.mode].allianceLockRound, startCities: w.startCities, winner: w.winner, totalTerritories: Object.keys(map).length },
     me: me && mp ? { id: me.id, realm: me.realm, color: me.color, stock: me.stock, stage: me.stage, capital: me.capital, mission: me.mission, missionText: mp.text, missionValue: mp.value, missionGoal: mp.goal, alliance: me.alliance, retreat: me.retreat, ready: me.ready, out: me.out, generals: generals(citiesOf(w, me.id).length), generalsFree: generalsFree(w, me.id), razed: me.razed, income: incomeOf(w, map, me.id) } : null,
-    players: Object.values(w.players).map(p => ({ id: p.id, realm: p.realm, color: p.color, alliance: p.alliance, territories: ownedBy(w, p.id).length, cities: citiesOf(w, p.id).length, stage: p.stage, out: p.out, outReason: p.outReason, ready: p.ready, auto: p.auto, cpu: !!p.cpu, mission: ended || p.id === pid ? p.mission : null })),
+    players: Object.values(w.players).map(p => ({ id: p.id, realm: p.realm, color: p.color, alliance: p.alliance, territories: ownedBy(w, p.id).length, cities: citiesOf(w, p.id).length, stage: p.stage, out: p.out, outReason: p.outReason, ready: p.ready, auto: p.auto, cpu: !!p.cpu, mission: ended || p.id === pid ? p.mission : null, wonders: wondersOf(w, p.id).length })),
     alliances: Object.values(w.alliances),
     territories, armies, log,
     carts: (w.carts ?? []).filter(c => c.from === pid || c.to === pid),
