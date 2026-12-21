@@ -56,4 +56,42 @@ describe.each(stores)('api with %s store', (_name, make) => {
     expect((await client()('GET', `/api/worlds/${id}`)).status).toBe(401);
     s.close();
   });
+
+  it('friends, invitations and a game against the computer', async () => {
+    const { s, client } = await server(make);
+    const tag = Date.now().toString(36) + 'f';
+    const a = client(), b = client();
+    const ra = (await a('POST', '/api/register', { email: `a${tag}@test.ch`, name: 'Anna', password: 'geheim12345' })).body;
+    const rb = (await b('POST', '/api/register', { email: `b${tag}@test.ch`, name: 'Beat', password: 'geheim12345' })).body;
+    expect((await a('GET', '/api/friends')).body.code).toBe(`Anna#${ra.id}`);
+    expect((await a('POST', '/api/friends', { code: `Falsch#${rb.id}` })).status).toBe(400);
+    expect((await a('POST', '/api/friends', { code: `Beat#${rb.id}` })).body.text).toMatch(/Anfrage/);
+    expect((await b('GET', '/api/friends')).body.friends[0]).toMatchObject({ id: ra.id, status: 'anfrage' });
+    expect((await b('POST', '/api/friends', { code: `a${tag}@test.ch` })).body.text).toMatch(/Freunde/);
+    expect((await a('GET', '/api/friends')).body.friends[0]).toMatchObject({ id: rb.id, status: 'freund' });
+    // invite to a private world with one computer
+    const id = (await a('POST', '/api/worlds', { name: 'Privat', mode: 'fast', realm: 'Königreich Aurelia', mission: 'land', computers: 1, isPrivate: true })).body.id;
+    expect((await a('POST', `/api/worlds/${id}/invite`, { userId: rb.id })).status).toBe(200);
+    const inv = (await b('GET', '/api/friends')).body.invites;
+    expect(inv[0]).toMatchObject({ worldId: id, fromName: 'Anna' });
+    expect((await b('POST', `/api/worlds/${id}/computer`, { mission: 'land' })).status).toBe(403);
+    expect((await a('POST', `/api/worlds/${id}/computer`, { mission: 'staedte' })).status).toBe(200);
+    expect((await b('POST', `/api/worlds/${id}/join`, { realm: 'Haus Nordwind', mission: 'kontinente' })).status).toBe(200);
+    expect((await b('GET', '/api/friends')).body.invites).toHaveLength(0);
+    let v = (await a('GET', `/api/worlds/${id}`)).body;
+    expect(v.players.filter((p: { cpu: boolean }) => p.cpu)).toHaveLength(2);
+    const cpu = v.players.find((p: { cpu: boolean }) => p.cpu).id;
+    expect((await a('POST', `/api/worlds/${id}/computer/remove`, { player: cpu })).status).toBe(200);
+    expect((await a('POST', `/api/worlds/${id}/start`)).status).toBe(200);
+    // the computer is ready, the round ends when both people are
+    await a('POST', `/api/worlds/${id}/ready`, { ready: true });
+    v = (await b('POST', `/api/worlds/${id}/ready`, { ready: true })).body.view;
+    expect(v.world.round).toBe(2);
+    // alone against the computer
+    const solo = (await a('POST', '/api/worlds', { mode: 'normal', realm: 'Solo', mission: 'land', computers: 2 })).body.id;
+    expect((await a('POST', `/api/worlds/${solo}/start`)).status).toBe(200);
+    v = (await a('POST', `/api/worlds/${solo}/ready`, { ready: true })).body.view;
+    expect(v.world.round).toBe(2);
+    s.close();
+  });
 });

@@ -36,6 +36,7 @@ export interface Player {
   ready: boolean; lastSeen: number; out: boolean; outReason?: string;
   razed: number;               // cities destroyed (mission Städtezerstörer)
   auto: boolean;               // computer took over (fast worlds)
+  cpu?: boolean;               // computer opponent from the start
 }
 
 export interface Alliance { id: string; name: string; members: string[]; invites: string[] }

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { api } from './api';
-import type { Me, View } from './api';
+import type { FriendsData, Me, View } from './api';
 import { MapView } from './MapView';
 import { TerritoryPanel } from './TerritoryPanel';
 import { Realm } from './Realm';
@@ -100,7 +100,7 @@ export function Game({ id, me, onBack }: { id: number; me: Me; onBack: () => voi
         <div className="panel wide">
           <h2 className="serif">Rangliste · Anteil der Welt</h2>
           <table className="table"><thead><tr><th>#</th><th>Reich</th><th>Allianz</th><th>Gebiete</th><th>Städte</th><th>Rathaus</th><th>Anteil</th></tr></thead>
-            <tbody>{ranking.map((p, i) => <tr key={p.id} className={p.out ? 'out' : ''}><td>{i + 1}</td><td><span className="dot" style={{ background: p.color }} />{p.realm}{p.auto ? ' (Computer)' : ''}{p.out ? ` · ${p.outReason}` : ''}</td><td>{view.alliances.find(a => a.id === p.alliance)?.name ?? '–'}</td><td>{p.territories}</td><td>{p.cities}</td><td>{ROMAN[p.stage - 1]}</td><td>{Math.round((p.territories / w.totalTerritories) * 100)} %</td></tr>)}</tbody></table>
+            <tbody>{ranking.map((p, i) => <tr key={p.id} className={p.out ? 'out' : ''}><td>{i + 1}</td><td><span className="dot" style={{ background: p.color }} />{p.realm}{p.cpu || p.auto ? ' (Computer)' : ''}{p.out ? ` · ${p.outReason}` : ''}</td><td>{view.alliances.find(a => a.id === p.alliance)?.name ?? '–'}</td><td>{p.territories}</td><td>{p.cities}</td><td>{ROMAN[p.stage - 1]}</td><td>{Math.round((p.territories / w.totalTerritories) * 100)} %</td></tr>)}</tbody></table>
           <p className="fine">Missionen bleiben geheim bis zum Spielende.{w.status === 'ended' ? ' ' + view.players.map(p => `${p.realm}: ${p.mission ? MISSIONS[p.mission as MissionType].title : '?'}`).join(' · ') : ''}</p>
         </div>
       )}
@@ -111,18 +111,46 @@ export function Game({ id, me, onBack }: { id: number; me: Me; onBack: () => voi
 
 function WorldLobby({ view, id, onBack, reload }: { view: View; id: number; onBack: () => void; reload: () => void }) {
   const [error, setError] = useState('');
+  const [note, setNote] = useState('');
   const [mission, setMission] = useState<MissionType>('land');
+  const [cpuMission, setCpuMission] = useState<MissionType | 'zufall'>('zufall');
+  const [friends, setFriends] = useState<FriendsData | null>(null);
+  const [invited, setInvited] = useState<number[]>([]);
+  useEffect(() => { if (view.me) api<FriendsData>('GET', '/api/friends').then(setFriends).catch(() => {}); }, [!!view.me]);
   const link = `${location.origin}/#/welt/${id}`;
-  const start = async () => { try { await api('POST', `/api/worlds/${id}/start`); reload(); } catch (e) { setError((e as Error).message); } };
-  const join = async (e: FormEvent<HTMLFormElement>) => { e.preventDefault(); const f = new FormData(e.currentTarget); try { await api('POST', `/api/worlds/${id}/join`, { realm: f.get('realm'), mission }); reload(); } catch (err) { setError((err as Error).message); } };
+  const call = async (url: string, body?: unknown) => { setError(''); setNote(''); try { const r = await api<{ text?: string }>('POST', url, body); if (r?.text) setNote(r.text); reload(); return true; } catch (e) { setError((e as Error).message); return false; } };
+  const join = async (e: FormEvent<HTMLFormElement>) => { e.preventDefault(); const f = new FormData(e.currentTarget); await call(`/api/worlds/${id}/join`, { realm: f.get('realm'), mission }); };
+  const pals = friends?.friends.filter(f => f.status === 'freund') ?? [];
   return (
     <div className="parchment-page">
       <div className="card-light lobbyworld">
         <h2 className="serif">{view.world.name}</h2>
         <p className="fine">{MODE[view.world.mode].label} · {view.world.startCities} Startstädte · wartet auf den Start</p>
         <h3>Reiche ({view.players.length} von 10)</h3>
-        <ul>{view.players.map(p => <li key={p.id}><span className="dot" style={{ background: p.color }} />{p.realm}</li>)}</ul>
-        <p className="fine">Freunde einladen: Schick ihnen diesen Link. <input readOnly value={link} onFocus={e => e.target.select()} /></p>
+        <ul>{view.players.map(p => <li key={p.id}><span className="dot" style={{ background: p.color }} />{p.realm}{p.cpu ? ' · Computer' : ''}
+          {view.creator && p.cpu && <button className="btn-ghost small" onClick={() => call(`/api/worlds/${id}/computer/remove`, { player: p.id })}>Entfernen</button>}</li>)}</ul>
+        {view.creator && view.players.length < 10 && (
+          <div className="cpu-add">
+            <h3>Computergegner hinzufügen</h3>
+            <div className="pills">
+              <button type="button" className={cpuMission === 'zufall' ? 'on' : ''} onClick={() => setCpuMission('zufall')}>🎲 Zufällige Mission</button>
+              {(Object.keys(MISSIONS) as MissionType[]).map(m => <button type="button" key={m} className={cpuMission === m ? 'on' : ''} onClick={() => setCpuMission(m)}>{MISSIONS[m].icon} {MISSIONS[m].title}</button>)}
+            </div>
+            <button className="btn-brown small" onClick={() => call(`/api/worlds/${id}/computer`, { mission: cpuMission })}>Computer hinzufügen</button>
+          </div>
+        )}
+        {view.me && (
+          <>
+            <h3>Freunde einladen</h3>
+            {friends && !pals.length && <p className="fine">Noch keine Freunde in deiner Liste. Füge sie in der Übersicht mit ihrem Freundescode hinzu, oder schick ihnen den Link unten.</p>}
+            {pals.map(f => (
+              <div key={f.id} className="friend-row"><span>👤 {f.name}</span>
+                {invited.includes(f.id) ? <span className="fine">eingeladen ✓</span> : <button className="btn-brown small" onClick={async () => { if (await call(`/api/worlds/${id}/invite`, { userId: f.id })) setInvited(v => [...v, f.id]); }}>Einladen</button>}
+              </div>
+            ))}
+            <p className="fine">Oder schick diesen Link: <input readOnly value={link} onFocus={e => e.target.select()} /></p>
+          </>
+        )}
         {!view.me && (
           <form onSubmit={join}>
             <label>Name deines Reichs<input name="realm" required minLength={3} maxLength={30} /></label>
@@ -130,9 +158,10 @@ function WorldLobby({ view, id, onBack, reload }: { view: View; id: number; onBa
             <button className="btn-brown">Beitreten</button>
           </form>
         )}
-        {view.creator && <button className="btn-brown" onClick={start} disabled={view.players.length < 2}>Welt starten</button>}
-        {view.creator && view.players.length < 2 && <p className="fine">Es braucht mindestens 2 Reiche.</p>}
+        {view.creator && <button className="btn-brown" onClick={() => call(`/api/worlds/${id}/start`)} disabled={view.players.length < 2}>Welt starten</button>}
+        {view.creator && view.players.length < 2 && <p className="fine">Es braucht mindestens 2 Reiche. Lade Freunde ein oder füge einen Computergegner hinzu.</p>}
         {!view.creator && view.me && <p className="fine">Warte, bis die Welt gestartet wird. Die Seite aktualisiert sich selbst.</p>}
+        {note && <p className="fine" role="status">{note}</p>}
         {error && <p className="error">{error}</p>}
         <button className="btn-ghost" onClick={onBack}>Zurück</button>
       </div>

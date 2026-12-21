@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
 import type { FormEvent } from 'react';
 import { api } from './api';
-import type { Me, WorldItem } from './api';
+import type { FriendsData, Me, WorldItem } from './api';
+import { Friends } from './Friends';
 import { Hero } from './Hero';
 import { MISSIONS, MODE } from '../../shared/rules';
 import type { MissionType, Mode } from '../../shared/rules';
@@ -30,15 +31,18 @@ export function Lobby({ me, onOpen, onLogout }: { me: Me; onOpen: (id: number) =
   const [mode, setMode] = useState<Mode>('normal');
   const [mission, setMission] = useState<MissionType>('land');
   const [cities, setCities] = useState(3);
-  const [joining, setJoining] = useState<WorldItem | null>(null);
+  const [joining, setJoining] = useState<{ id: number; name: string } | null>(null);
+  const [computers, setComputers] = useState(0);
+  const [friends, setFriends] = useState<FriendsData | null>(null);
   const [busy, setBusy] = useState(false);
-  const load = () => api<WorldItem[]>('GET', '/api/worlds').then(setWorlds).catch(e => setError(e.message));
+  const loadFriends = () => api<FriendsData>('GET', '/api/friends').then(setFriends).catch(() => {});
+  const load = () => { loadFriends(); return api<WorldItem[]>('GET', '/api/worlds').then(setWorlds).catch(e => setError(e.message)); };
   useEffect(() => { load(); const t = setInterval(load, 15000); return () => clearInterval(t); }, []);
 
   async function create(e: FormEvent<HTMLFormElement>) {
     e.preventDefault(); const f = new FormData(e.currentTarget); setBusy(true); setError('');
     try {
-      const r = await api<{ id: number }>('POST', '/api/worlds', { name: f.get('name'), realm: f.get('realm'), mode, mission, startCities: cities, isPrivate: f.get('private') === 'on' });
+      const r = await api<{ id: number }>('POST', '/api/worlds', { name: f.get('name'), realm: f.get('realm'), mode, mission, startCities: cities, computers, isPrivate: f.get('private') === 'on' });
       onOpen(r.id);
     } catch (err) { setError((err as Error).message); } finally { setBusy(false); }
   }
@@ -59,6 +63,7 @@ export function Lobby({ me, onOpen, onLogout }: { me: Me; onOpen: (id: number) =
             <div className="row-between"><h2 className="serif">{me.name}</h2><button className="btn-ghost" onClick={onLogout}>Abmelden</button></div>
             <p className="fine">{me.email}</p>
           </section>
+          <Friends data={friends} reload={loadFriends} onJoin={w => setJoining(w)} />
           <section className="card-light">
             <h2 className="serif">Deine Welten</h2>
             {!worlds && <p className="fine">Lade …</p>}
@@ -110,6 +115,9 @@ export function Lobby({ me, onOpen, onLogout }: { me: Me; onOpen: (id: number) =
               <h3>Startstädte</h3>
               <div className="pills">{[1, 2, 3, 4, 5, 6, 7].map(n => <button type="button" key={n} className={cities === n ? 'on' : ''} aria-pressed={cities === n} onClick={() => setCities(n)}>{n}</button>)}</div>
               <p className="fine">Hauptstadt plus {cities - 1} {cities === 2 ? 'Stadt' : 'Städte'} in der Nähe.</p>
+              <h3>Computergegner</h3>
+              <div className="pills">{[0, 1, 2, 3, 4, 5, 6, 7, 8, 9].map(n => <button type="button" key={n} className={computers === n ? 'on' : ''} aria-pressed={computers === n} onClick={() => setComputers(n)}>{n === 0 ? 'Keine' : n}</button>)}</div>
+              <p className="fine">{computers ? `${computers} Computer-${computers === 1 ? 'Reich spielt' : 'Reiche spielen'} mit, ihre Missionen werden zufällig verteilt. Im Warteraum kannst du Computer hinzufügen, entfernen oder ihre Mission selbst festlegen.` : 'Für ein Spiel allein gegen den Computer wähle hier mindestens 1. Freunde kannst du trotzdem dazu einladen.'}</p>
               <h3>Deine Mission</h3>
               <MissionPicker value={mission} onChange={setMission} />
               <label className="check"><input type="checkbox" name="private" /> Private Welt: nur wer den Link hat, kann beitreten</label>

@@ -24,6 +24,8 @@ h3 { font-size: 13px; text-transform: uppercase; letter-spacing: 0.06em; color: 
 .btn-red { background: var(--red); color: #fff; }
 .btn-brown { background: var(--brown); color: var(--cream); min-height: 44px; }
 .btn-brown.small { min-height: 32px; font-size: 12px; margin-top: 6px; }
+.btn-ghost.small { min-height: 30px; padding: 2px 10px; font-size: 12px; }
+.friend-row .btn-brown.small, .lobbyworld li .btn-ghost.small { margin-top: 0; }
 .btn-ghost { background: transparent; border: 1px solid #8a6a43; color: #2a1d10; }
 .btn-ghost-dark { background: transparent; border: 1px solid #44566a; color: var(--text); }
 
@@ -139,3 +141,9 @@ h3 { font-size: 13px; text-transform: uppercase; letter-spacing: 0.06em; color: 
   .harvest { grid-template-columns: repeat(4, 1fr); }
 }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+
+/* friends and computer opponents */
+.friend-row { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 6px 0; border-top: 1px solid rgba(90, 60, 30, .15); }
+.code { font-family: ui-monospace, Menlo, monospace; user-select: all; }
+.lobbyworld li .btn-ghost { margin-left: 8px; }
+.cpu-add { margin: 8px 0 12px; }

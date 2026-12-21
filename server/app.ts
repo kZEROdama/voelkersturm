@@ -5,7 +5,7 @@ import { randomBytes, randomInt } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { MAP } from '../shared/map';
-import { addPlayer, allianceAction, applyOrder, cancelArmy, createWorld, startWorld, tick } from '../shared/engine';
+import { addComputer, addPlayer, allianceAction, applyOrder, cancelArmy, createWorld, removeComputer, startWorld, tick } from '../shared/engine';
 import { viewFor } from '../shared/view';
 import { MISSIONS, MODE, RETREAT_OPTIONS } from '../shared/rules';
 import type { MissionType, Mode } from '../shared/rules';
@@ -13,6 +13,8 @@ import type { Order, World } from '../shared/types';
 import type { Store } from './store';
 
 const COOKIE = 'vs_session';
+/** Names for computer realms; the first free one is used. */
+const COMPUTER_REALMS = ['Reich der Nordmark', 'Haus Falkenstein', 'Sultanat Qarim', 'Kaiserreich Valdor', 'Bund der Küstenstädte', 'Khanat Temur', 'Königreich Ostria', 'Republik Lumen', 'Haus Eisenwald', 'Imperium Solara'];
 const SESSION_DAYS = 30;
 
 class HttpError extends Error { constructor(public status: number, message: string) { super(message); } }
@@ -72,6 +74,17 @@ export function createApp(store: Store, opts: { secureCookies?: boolean; cronKey
   const cleanRealm = (s: unknown) => { const v = String(s ?? '').replace(/\s+/g, ' ').trim(); if (v.length < 3 || v.length > 30) throw bad('Der Reichsname braucht 3 bis 30 Zeichen.'); return v; };
   const cleanMission = (m: unknown): MissionType => { if (typeof m !== 'string' || !(m in MISSIONS)) throw bad('Bitte eine Mission wählen.'); return m as MissionType; };
 
+  function addCpu(w: World, mission: unknown) {
+    const taken = new Set(Object.values(w.players).map(p => p.realm));
+    const realm = COMPUTER_REALMS.find(n => !taken.has(n)) ?? `Computer ${Object.keys(w.players).length + 1}`;
+    const keys = Object.keys(MISSIONS) as MissionType[];
+    const m = mission === 'zufall' || mission === undefined ? keys[randomInt(keys.length)] : cleanMission(mission);
+    const p = addComputer(w, realm, m);
+    if (typeof p === 'string') throw bad(p);
+    return p;
+  }
+  const friendCode = (u: { id: number; name: string }) => `${u.name}#${u.id}`;
+
   // ---------- accounts ----------
   app.post('/api/register', wrap(async (req, res) => {
     throttle(req.ip || '?');
@@ -113,9 +126,11 @@ export function createApp(store: Store, opts: { secureCookies?: boolean; cronKey
     const startCities = Math.min(7, Math.max(1, Number(req.body?.startCities) || 3));
     const realm = cleanRealm(req.body?.realm), mission = cleanMission(req.body?.mission);
     const w = await store.createWorld(name, mode, u.id, !!req.body?.isPrivate, id => createWorld(id, name, mode, randomInt(1, 2 ** 31 - 1), startCities, MAP));
+    const computers = Math.min(9, Math.max(0, Math.floor(Number(req.body?.computers) || 0)));
     return withWorld(w.id, async () => {
       const p = addPlayer(w, u.id, realm, mission);
       if (typeof p === 'string') throw bad(p);
+      for (let i = 0; i < computers; i++) addCpu(w, 'zufall');
       await store.saveWorld(w); await store.addMember(w.id, u.id, p.id);
       return { id: w.id };
     });
@@ -126,7 +141,7 @@ export function createApp(store: Store, opts: { secureCookies?: boolean; cronKey
       const row = await store.loadWorld(id); if (!row) throw new HttpError(404, 'Diese Welt gibt es nicht.');
       const p = addPlayer(row.data, u.id, cleanRealm(req.body?.realm), cleanMission(req.body?.mission));
       if (typeof p === 'string') throw bad(p);
-      await store.saveWorld(row.data); await store.addMember(id, u.id, p.id);
+      await store.saveWorld(row.data); await store.addMember(id, u.id, p.id); await store.dropInvite(id, u.id);
       return { id };
     });
   }));
@@ -171,6 +186,56 @@ export function createApp(store: Store, opts: { secureCookies?: boolean; cronKey
   app.post('/api/worlds/:id/ready', wrap(req => act(req, (w, pid) => { w.players[pid].ready = !!req.body?.ready; return { ok: true, text: w.players[pid].ready ? 'Bereit. Die Runde endet, sobald alle bereit sind.' : 'Nicht mehr bereit.' }; })));
   app.post('/api/worlds/:id/retreat', wrap(req => act(req, (w, pid) => { const v = Number(req.body?.value); if (!RETREAT_OPTIONS.includes(v)) return { ok: false, error: 'Ungültiger Wert.' }; w.players[pid].retreat = v; return { ok: true, text: v ? `Rückzug ab ${v} % Verlust.` : 'Kein automatischer Rückzug.' }; })));
   app.post('/api/worlds/:id/alliance', wrap(req => act(req, (w, pid) => allianceAction(w, pid, req.body))));
+
+  // ---------- computer opponents (before the start, by the founder) ----------
+  async function founderLobby(req: Request, fn: (w: World) => unknown) {
+    const u = await needUser(req); const id = worldId(req);
+    return withWorld(id, async () => {
+      const row = await store.loadWorld(id); if (!row) throw new HttpError(404, 'Diese Welt gibt es nicht.');
+      if (row.creator !== u.id) throw new HttpError(403, 'Nur wer die Welt gegründet hat, kann das.');
+      if (row.data.status !== 'lobby') throw bad('Die Welt läuft schon.');
+      const out = fn(row.data);
+      await store.saveWorld(row.data);
+      return out;
+    });
+  }
+  app.post('/api/worlds/:id/computer', wrap(req => founderLobby(req, w => { const p = addCpu(w, req.body?.mission ?? 'zufall'); return { ok: true, text: `${p.realm} spielt mit.` }; })));
+  app.post('/api/worlds/:id/computer/remove', wrap(req => founderLobby(req, w => { const r = removeComputer(w, String(req.body?.player ?? '')); if (!r.ok) throw bad(r.error); return r; })));
+
+  // ---------- friends and invitations ----------
+  app.get('/api/friends', wrap(async req => {
+    const u = await needUser(req);
+    return { code: friendCode(u), friends: await store.friends(u.id), invites: await store.invites(u.id) };
+  }));
+  app.post('/api/friends', wrap(async req => {
+    const u = await needUser(req);
+    throttle('friend:' + u.id);
+    const raw = String(req.body?.code ?? '').trim();
+    let other = null;
+    if (raw.includes('@')) other = await store.userByEmail(raw.toLowerCase());
+    else {
+      const m = raw.match(/^(.*?)\s*#\s*(\d{1,9})$/);
+      if (m) { const c = await store.userById(Number(m[2])); if (c && (!m[1] || c.name.toLowerCase() === m[1].trim().toLowerCase())) other = c; }
+    }
+    if (!other) throw bad('Niemand gefunden. Gib den Freundescode (z. B. Anna#12) oder die E-Mail-Adresse ein.');
+    if (other.id === u.id) throw bad('Das bist du selbst.');
+    const r = await store.requestFriend(u.id, other.id);
+    return { ok: true, text: r === 'freund' ? `Du und ${other.name} seid jetzt Freunde.` : r === 'gesendet' ? `Anfrage an ${other.name} geschickt.` : `Mit ${other.name} gibt es schon eine Anfrage oder Freundschaft.` };
+  }));
+  app.post('/api/friends/remove', wrap(async req => { const u = await needUser(req); await store.removeFriend(u.id, Number(req.body?.id)); return { ok: true }; }));
+  app.post('/api/worlds/:id/invite', wrap(async req => {
+    const u = await needUser(req); const id = worldId(req);
+    const row = await store.loadWorld(id); if (!row) throw new HttpError(404, 'Diese Welt gibt es nicht.');
+    if (!playerOf(row.data, u.id)) throw new HttpError(403, 'Du spielst in dieser Welt nicht mit.');
+    if (row.data.status !== 'lobby') throw bad('Die Welt läuft schon.');
+    const to = Number(req.body?.userId);
+    const f = (await store.friends(u.id)).find(x => x.id === to && x.status === 'freund');
+    if (!f) throw bad('Einladen kannst du nur Freunde.');
+    if (playerOf(row.data, to)) throw bad(`${f.name} spielt schon mit.`);
+    await store.invite(id, u.id, to);
+    return { ok: true, text: `${f.name} ist eingeladen.` };
+  }));
+  app.post('/api/invites/:id/decline', wrap(async req => { const u = await needUser(req); await store.dropInvite(worldId(req), u.id); return { ok: true }; }));
 
   // ---------- chat ----------
   app.get('/api/worlds/:id/chat', wrap(async req => {

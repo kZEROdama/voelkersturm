@@ -4,6 +4,8 @@ import type { World } from '../shared/types';
 
 export interface User { id: number; email: string; name: string; hash: string; created: number }
 export interface ChatMsg { id: number; worldId: number; channel: string; playerId: string; realm: string; text: string; at: number }
+export interface Friend { id: number; name: string; status: 'freund' | 'anfrage' | 'gesendet' }
+export interface Invite { worldId: number; worldName: string; fromName: string; at: number }
 export interface WorldRow { id: number; name: string; mode: string; status: string; creator: number; isPrivate: boolean; players: number; round: number; data: World }
 
 export interface Store {
@@ -22,6 +24,14 @@ export interface Store {
   addMember(worldId: number, userId: number, playerId: string): Promise<void>;
   addChat(m: Omit<ChatMsg, 'id'>): Promise<ChatMsg>;
   chat(worldId: number, channel: string, since: number): Promise<ChatMsg[]>;
+  /** Friend request from → to. A request back in the other direction makes both friends. */
+  requestFriend(from: number, to: number): Promise<'gesendet' | 'freund' | 'schon'>;
+  removeFriend(a: number, b: number): Promise<void>;
+  friends(userId: number): Promise<Friend[]>;
+  invite(worldId: number, from: number, to: number): Promise<void>;
+  invites(userId: number): Promise<Invite[]>;
+  dropInvite(worldId: number, userId: number): Promise<void>;
+  isInvited(worldId: number, userId: number): Promise<boolean>;
 }
 
 const memberCount = (w: World) => Object.keys(w.players).length;
@@ -29,6 +39,7 @@ const memberCount = (w: World) => Object.keys(w.players).length;
 export class MemoryStore implements Store {
   users: User[] = []; sessions = new Map<string, { userId: number; expires: number }>(); worlds = new Map<number, { creator: number; isPrivate: boolean; json: string }>();
   members: { worldId: number; userId: number; playerId: string }[] = []; msgs: ChatMsg[] = [];
+  links: { from: number; to: number; accepted: boolean }[] = []; inv: { worldId: number; from: number; to: number; at: number }[] = [];
   async init() {}
   async createUser(email: string, name: string, hash: string) { const u = { id: this.users.length + 1, email, name, hash, created: Date.now() }; this.users.push(u); return u; }
   async userByEmail(email: string) { return this.users.find(u => u.email === email) ?? null; }
@@ -49,6 +60,31 @@ export class MemoryStore implements Store {
   async addMember(worldId: number, userId: number, playerId: string) { this.members.push({ worldId, userId, playerId }); }
   async addChat(m: Omit<ChatMsg, 'id'>) { const msg = { ...m, id: this.msgs.length + 1 }; this.msgs.push(msg); return msg; }
   async chat(worldId: number, channel: string, since: number) { return this.msgs.filter(m => m.worldId === worldId && m.channel === channel && m.id > since).slice(-100); }
+  private link(a: number, b: number) { return this.links.find(l => (l.from === a && l.to === b) || (l.from === b && l.to === a)); }
+  async requestFriend(from: number, to: number) {
+    const l = this.link(from, to);
+    if (!l) { this.links.push({ from, to, accepted: false }); return 'gesendet' as const; }
+    if (l.accepted || l.from === from) return 'schon' as const;
+    l.accepted = true; return 'freund' as const;
+  }
+  async removeFriend(a: number, b: number) { this.links = this.links.filter(l => !((l.from === a && l.to === b) || (l.from === b && l.to === a))); }
+  async friends(userId: number) {
+    const out: Friend[] = [];
+    for (const l of this.links) {
+      if (l.from !== userId && l.to !== userId) continue;
+      const other = l.from === userId ? l.to : l.from; const u = await this.userById(other); if (!u) continue;
+      out.push({ id: u.id, name: u.name, status: l.accepted ? 'freund' : l.from === userId ? 'gesendet' : 'anfrage' });
+    }
+    return out.sort((a, b) => a.name.localeCompare(b.name));
+  }
+  async invite(worldId: number, from: number, to: number) { if (!this.inv.some(i => i.worldId === worldId && i.to === to)) this.inv.push({ worldId, from, to, at: Date.now() }); }
+  async invites(userId: number) {
+    const out: Invite[] = [];
+    for (const i of this.inv.filter(i => i.to === userId)) { const w = await this.loadWorld(i.worldId); const f = await this.userById(i.from); if (w && f && w.status === 'lobby') out.push({ worldId: i.worldId, worldName: w.name, fromName: f.name, at: i.at }); }
+    return out;
+  }
+  async dropInvite(worldId: number, userId: number) { this.inv = this.inv.filter(i => !(i.worldId === worldId && i.to === userId)); }
+  async isInvited(worldId: number, userId: number) { return this.inv.some(i => i.worldId === worldId && i.to === userId); }
 }
 
 export class MysqlStore implements Store {
@@ -60,6 +96,8 @@ export class MysqlStore implements Store {
     await q(`CREATE TABLE IF NOT EXISTS sessions (token CHAR(64) PRIMARY KEY, user_id INT NOT NULL, expires BIGINT NOT NULL, INDEX(user_id)) CHARACTER SET utf8mb4`);
     await q(`CREATE TABLE IF NOT EXISTS worlds (id INT AUTO_INCREMENT PRIMARY KEY, name VARCHAR(60) NOT NULL, mode VARCHAR(10) NOT NULL, status VARCHAR(10) NOT NULL, creator INT NOT NULL, is_private TINYINT NOT NULL, players INT NOT NULL DEFAULT 0, round INT NOT NULL DEFAULT 0, data LONGTEXT NOT NULL, updated BIGINT NOT NULL, INDEX(status)) CHARACTER SET utf8mb4`);
     await q(`CREATE TABLE IF NOT EXISTS world_members (world_id INT NOT NULL, user_id INT NOT NULL, player_id VARCHAR(10) NOT NULL, PRIMARY KEY(world_id, user_id), INDEX(user_id)) CHARACTER SET utf8mb4`);
+    await q(`CREATE TABLE IF NOT EXISTS friends (user_a INT NOT NULL, user_b INT NOT NULL, requested_by INT NOT NULL, accepted TINYINT NOT NULL DEFAULT 0, created BIGINT NOT NULL, PRIMARY KEY(user_a, user_b), INDEX(user_b)) CHARACTER SET utf8mb4`);
+    await q(`CREATE TABLE IF NOT EXISTS invites (world_id INT NOT NULL, to_user INT NOT NULL, from_user INT NOT NULL, at BIGINT NOT NULL, PRIMARY KEY(world_id, to_user), INDEX(to_user)) CHARACTER SET utf8mb4`);
     await q(`CREATE TABLE IF NOT EXISTS chat (id INT AUTO_INCREMENT PRIMARY KEY, world_id INT NOT NULL, channel VARCHAR(20) NOT NULL, player_id VARCHAR(10) NOT NULL, realm VARCHAR(60) NOT NULL, text VARCHAR(500) NOT NULL, at BIGINT NOT NULL, INDEX(world_id, channel, id)) CHARACTER SET utf8mb4`);
   }
   async createUser(email: string, name: string, hash: string) {
@@ -99,6 +137,27 @@ export class MysqlStore implements Store {
     const [rows] = await this.pool.execute<mysql.RowDataPacket[]>('SELECT * FROM (SELECT * FROM chat WHERE world_id = ? AND channel = ? AND id > ? ORDER BY id DESC LIMIT 100) c ORDER BY id', [worldId, channel, since]);
     return rows.map(r => ({ id: r.id, worldId: r.world_id, channel: r.channel, playerId: r.player_id, realm: r.realm, text: r.text, at: Number(r.at) }));
   }
+  // friendships are stored once per pair, smaller user id first
+  async requestFriend(from: number, to: number) {
+    const [a, b] = from < to ? [from, to] : [to, from];
+    const [rows] = await this.pool.execute<mysql.RowDataPacket[]>('SELECT requested_by, accepted FROM friends WHERE user_a = ? AND user_b = ?', [a, b]);
+    const r = rows[0];
+    if (!r) { await this.pool.execute('INSERT INTO friends (user_a, user_b, requested_by, accepted, created) VALUES (?, ?, ?, 0, ?)', [a, b, from, Date.now()]); return 'gesendet' as const; }
+    if (r.accepted || r.requested_by === from) return 'schon' as const;
+    await this.pool.execute('UPDATE friends SET accepted = 1 WHERE user_a = ? AND user_b = ?', [a, b]); return 'freund' as const;
+  }
+  async removeFriend(x: number, y: number) { const [a, b] = x < y ? [x, y] : [y, x]; await this.pool.execute('DELETE FROM friends WHERE user_a = ? AND user_b = ?', [a, b]); }
+  async friends(userId: number) {
+    const [rows] = await this.pool.execute<mysql.RowDataPacket[]>(`SELECT u.id, u.name, f.accepted, f.requested_by FROM friends f JOIN users u ON u.id = IF(f.user_a = ?, f.user_b, f.user_a) WHERE f.user_a = ? OR f.user_b = ? ORDER BY u.name`, [userId, userId, userId]);
+    return rows.map(r => ({ id: r.id as number, name: r.name as string, status: r.accepted ? 'freund' as const : r.requested_by === userId ? 'gesendet' as const : 'anfrage' as const }));
+  }
+  async invite(worldId: number, from: number, to: number) { await this.pool.execute('INSERT IGNORE INTO invites (world_id, to_user, from_user, at) VALUES (?, ?, ?, ?)', [worldId, to, from, Date.now()]); }
+  async invites(userId: number) {
+    const [rows] = await this.pool.execute<mysql.RowDataPacket[]>(`SELECT i.world_id, w.name AS world_name, u.name AS from_name, i.at FROM invites i JOIN worlds w ON w.id = i.world_id JOIN users u ON u.id = i.from_user WHERE i.to_user = ? AND w.status = 'lobby' ORDER BY i.at DESC LIMIT 30`, [userId]);
+    return rows.map(r => ({ worldId: r.world_id as number, worldName: r.world_name as string, fromName: r.from_name as string, at: Number(r.at) }));
+  }
+  async dropInvite(worldId: number, userId: number) { await this.pool.execute('DELETE FROM invites WHERE world_id = ? AND to_user = ?', [worldId, userId]); }
+  async isInvited(worldId: number, userId: number) { const [rows] = await this.pool.execute<mysql.RowDataPacket[]>('SELECT 1 FROM invites WHERE world_id = ? AND to_user = ?', [worldId, userId]); return rows.length > 0; }
 }
 
 export function makeStore(): Store {

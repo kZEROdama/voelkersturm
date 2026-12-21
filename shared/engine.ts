@@ -7,6 +7,7 @@ import {
 } from './rules';
 import type { Building, MissionType, Mode, Stock, Troops, Unit } from './rules';
 import type { Alliance, Army, LogEntry, MapTerritory, Order, Player, Territory, World } from './types';
+import { aiTurn } from './ai';
 
 export type GameMap = Record<string, MapTerritory>;
 export const noTroops = (): Troops => ({ nah: 0, fern: 0, reit: 0, bel: 0 });
@@ -67,6 +68,26 @@ export function addPlayer(w: World, userId: number, realm: string, mission: Miss
   return p;
 }
 
+/** Adds a computer opponent to a world that has not started yet. */
+export function addComputer(w: World, realm: string, mission: MissionType): Player | string {
+  const p = addPlayer(w, -w.nextId, realm, mission);
+  if (typeof p === 'string') return p;
+  p.cpu = true; p.ready = true;
+  return p;
+}
+export function removeComputer(w: World, pid: string): Result {
+  const p = w.players[pid];
+  if (w.status !== 'lobby') return fail('Die Welt läuft schon.');
+  if (!p || !p.cpu) return fail('Diesen Computergegner gibt es nicht.');
+  delete w.players[pid];
+  // keep the colours in order
+  Object.values(w.players).forEach((q, i) => { q.color = PLAYER_COLORS[i % PLAYER_COLORS.length]; });
+  return { ok: true, text: `${p.realm} ist entfernt.` };
+}
+const runComputers = (w: World, map: GameMap) => {
+  for (const p of Object.values(w.players)) if (!p.out && (p.cpu || p.auto)) { aiTurn(w, map, p.id); p.ready = true; }
+};
+
 /** Places every player with a capital and (startCities-1) cities, with distance between players. */
 export function startWorld(w: World, map: GameMap, now: number) {
   const r = rand(w.seed);
@@ -107,6 +128,7 @@ export function startWorld(w: World, map: GameMap, now: number) {
   w.round = 1;
   w.roundEndsAt = nextRoundEnd(w.mode, now);
   w.log.push({ round: 1, kind: 'welt', text: `Die Welt «${w.name}» beginnt mit ${players.length} Reichen.` });
+  runComputers(w, map);
 }
 
 function bfsAll(map: GameMap): Record<string, Record<string, number>> {
@@ -393,7 +415,7 @@ export function resolveRound(w: World, map: GameMap, now: number) {
   // 5. alliances lock, inactivity, missions
   if (!w.allianceLocked && round >= MODE[w.mode].allianceLockRound) lockAlliances(w, log);
   for (const p of players) {
-    if (p.out) continue;
+    if (p.out || p.cpu) continue;
     const idle = now - p.lastSeen;
     if (w.mode === 'normal' && idle > MODE.normal.inactiveMs) { eliminate(w, p, 'inaktiv', log); continue; }
     if (w.mode === 'fast' && idle > MODE.fast.inactiveMs && !p.auto) { p.auto = true; log({ kind: 'welt', text: `${p.realm} ist nicht mehr da, der Computer übernimmt.`, who: [p.id] }); }
@@ -401,7 +423,8 @@ export function resolveRound(w: World, map: GameMap, now: number) {
   checkWinner(w, map, log);
   w.round++;
   w.roundEndsAt = nextRoundEnd(w.mode, now);
-  for (const p of players) p.ready = p.auto;
+  for (const p of players) p.ready = false;
+  if (w.status === 'running') runComputers(w, map);
   if (w.log.length > 400) w.log.splice(0, w.log.length - 400);
 }
 
@@ -434,10 +457,13 @@ function eliminate(w: World, p: Player, reason: string, log: (e: Omit<LogEntry, 
 
 export function lockAlliances(w: World, log: (e: Omit<LogEntry, 'round'>) => void) {
   w.allianceLocked = true;
-  for (const p of Object.values(w.players)) {
-    if (p.out || p.alliance) continue;
+  // at least 2 alliances, so nobody is put together with everyone else
+  const active = Object.values(w.players).filter(p => !p.out);
+  const wanted = Math.max(2, Math.ceil(active.length / MAX_ALLIANCE));
+  for (const p of active) {
+    if (p.alliance) continue;
     const open = Object.values(w.alliances).filter(a => a.members.length < MAX_ALLIANCE).sort((x, y) => x.members.length - y.members.length);
-    let a = open[0];
+    let a = Object.keys(w.alliances).length < wanted ? undefined : open[0];
     if (!a) { a = { id: 'al' + w.nextId++, name: 'Bund von ' + p.realm, members: [], invites: [] }; w.alliances[a.id] = a; }
     a.members.push(p.id); p.alliance = a.id;
     log({ kind: 'allianz', text: `${p.realm} kommt automatisch in die Allianz ${a.name}.`, who: [p.id] });
@@ -493,7 +519,9 @@ export function tick(w: World, map: GameMap, now: number): number {
   let n = 0;
   while (w.status === 'running' && n < 50) {
     const active = Object.values(w.players).filter(p => !p.out);
-    const allReady = active.length > 0 && active.every(p => p.ready);
+    // "all ready" only counts when at least one person plays; computers alone wait for the clock
+    const people = active.filter(p => !p.cpu && !p.auto);
+    const allReady = people.length > 0 && active.every(p => p.ready);
     if (now < w.roundEndsAt && !allReady) break;
     resolveRound(w, map, now);
     n++;

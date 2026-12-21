@@ -14,3 +14,6 @@ export async function api<T = unknown>(method: string, url: string, body?: unkno
   if (!r.ok) throw new ApiError(r.status, (data as { error?: string })?.error || 'Verbindung fehlgeschlagen.');
   return data as T;
 }
+export interface Friend { id: number; name: string; status: 'freund' | 'anfrage' | 'gesendet' }
+export interface Invite { worldId: number; worldName: string; fromName: string; at: number }
+export interface FriendsData { code: string; friends: Friend[]; invites: Invite[] }
