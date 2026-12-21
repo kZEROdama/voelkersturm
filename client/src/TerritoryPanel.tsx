@@ -118,7 +118,7 @@ function MoveDialog({ view, from, to, send, close }: { view: View; from: string;
       )}
       {attack && !dst.troops && <p className="fine">Die Truppen dort sind unbekannt.</p>}
       <p className="fine">Fremdes Land kann man nicht durchqueren, auch nicht das von Verbündeten. Übers Meer geht es nur mit Transportern aus einem eigenen Hafen. Unterwegs kostet jeder Soldat 1 Nahrung pro Runde.</p>
-      <div className="row-end"><button className="btn-ghost-dark" onClick={close}>Abbrechen</button><button className="btn-gold" disabled={sum(pick) === 0} onClick={go}>{attack ? 'Angreifen' : 'Verlegen'}</button></div>
+      <div className="row-end"><button className="btn-ghost-dark" onClick={close}>Abbrechen</button><button className="btn-gold" disabled={sum(pick) === 0} onClick={go}>{attack ? (view.world.mode === 'live' ? 'Sofort angreifen' : 'Angreifen') : 'Verlegen'}</button></div>
     </div>
   );
 }

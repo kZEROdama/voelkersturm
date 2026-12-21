@@ -38,8 +38,8 @@ export function Game({ id, me, onBack }: { id: number; me: Me; onBack: () => voi
   const load = useCallback(() => api<View>('GET', `/api/worlds/${id}`).then(v => { skew.current = v.serverTime - Date.now(); setView(v); setError(''); }).catch(e => setError(e.message)), [id]);
   useEffect(() => { load(); }, [load]);
   useEffect(() => {
-    const fast = view?.world.mode === 'fast' || view?.world.status === 'lobby';
-    const t = setInterval(load, fast ? 5000 : 20000);
+    const fast = view?.world.mode !== 'normal' || view?.world.status === 'lobby';
+    const t = setInterval(load, view?.world.mode === 'live' ? 4000 : fast ? 5000 : 20000);
     return () => clearInterval(t);
   }, [load, view?.world.mode, view?.world.status]);
   useEffect(() => { const t = setInterval(() => setNow(Date.now()), 1000); return () => clearInterval(t); }, []);
@@ -72,17 +72,17 @@ export function Game({ id, me, onBack }: { id: number; me: Me; onBack: () => voi
     <div className="game">
       <header className="top">
         <div className="brand" onClick={onBack} role="button" tabIndex={0}><b>VÖLKERSTURM</b><small>Aufstieg der Imperien I</small></div>
-        <div className="worldinfo">{w.name} · {MODE[w.mode].label} · Runde {w.round}{w.status === 'running' && <> · endet {w.mode === 'normal' ? `um ${clock(w.roundEndsAt)}, in ` : 'in '}<b className="gold">{countdown(left)}</b></>}</div>
+        <div className="worldinfo">{w.name} · {MODE[w.mode].label} · {w.mode === 'live' ? `Minute ${w.round}` : `Runde ${w.round}`}{w.status === 'running' && (w.mode === 'live' ? <> · nächste Ausschüttung in <b className="gold">{countdown(left)}</b></> : <> · endet {w.mode === 'normal' ? `um ${clock(w.roundEndsAt)}, in ` : 'in '}<b className="gold">{countdown(left)}</b></>)}</div>
         <div className="spacer" />
         {w.dice && <div className="dice" title="Gezogene Zahlen dieser Runde: Gebiete mit diesen Zahlen ernten voll">🎲 {w.dice[0]} · {w.dice[1]}</div>}
-        {my && w.status === 'running' && !my.out && <button className={my.ready ? 'btn-teal' : 'btn-gold'} onClick={() => post('ready', { ready: !my.ready })}>{my.ready ? '✓ Bereit' : 'Runde fertig'}</button>}
-        <span className="fine">{view.players.filter(p => p.ready && !p.out).length} von {view.players.filter(p => !p.out).length} bereit</span>
+        {my && w.status === 'running' && !my.out && w.mode !== 'live' && <button className={my.ready ? 'btn-teal' : 'btn-gold'} onClick={() => post('ready', { ready: !my.ready })}>{my.ready ? '✓ Bereit' : 'Runde fertig'}</button>}
+        {w.mode !== 'live' && <span className="fine">{view.players.filter(p => p.ready && !p.out).length} von {view.players.filter(p => !p.out).length} bereit</span>}
         <button className="btn-ghost-dark" onClick={onBack}>Welten</button>
       </header>
       {my && (
         <div className="resbar">
           <span className="chip" style={{ borderColor: my.color }}>{my.realm}</span>
-          {RES.map(k => <span key={k} className="res" title={RES_LABEL[k]}>{RES_ICON[k]} {fmt(my.stock[k])}</span>)}
+          {RES.map(k => <span key={k} className="res inc" title={`${RES_LABEL[k]}: im Schnitt +${fmt(my.income[k])} pro ${w.mode === 'live' ? 'Minute' : 'Runde'} (je nach gezogenen Losnummern)`}>{RES_ICON[k]} {fmt(my.stock[k])}<small>+{fmt(my.income[k])}/{w.mode === 'live' ? 'min' : 'Runde'}</small></span>)}
           <span className="res">Rathaus {ROMAN[my.stage - 1]} · {STAGE_NAMES[my.stage - 1]}</span>
           <span className="res">Mission {MISSIONS[my.mission].icon} {my.missionText}</span>
         </div>

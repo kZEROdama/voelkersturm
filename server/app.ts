@@ -125,7 +125,7 @@ export function createApp(store: Store, opts: { secureCookies?: boolean; cronKey
   app.post('/api/worlds', wrap(async req => {
     const u = await needUser(req);
     const name = String(req.body?.name ?? '').trim().slice(0, 40) || `Welt von ${u.name}`;
-    const mode: Mode = req.body?.mode === 'fast' ? 'fast' : 'normal';
+    const mode: Mode = req.body?.mode === 'fast' ? 'fast' : req.body?.mode === 'live' ? 'live' : 'normal';
     const startCities = Math.min(7, Math.max(1, Number(req.body?.startCities) || 3));
     const realm = cleanRealm(req.body?.realm), mission = cleanMission(req.body?.mission);
     const w = await store.createWorld(name, mode, u.id, !!req.body?.isPrivate, id => createWorld(id, name, mode, randomInt(1, 2 ** 31 - 1), startCities, MAP));

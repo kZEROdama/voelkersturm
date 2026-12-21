@@ -32,7 +32,7 @@ function zurichParts(ms: number) {
 }
 /** Next round end: normal worlds at 08:00 and 20:00 Swiss time, fast worlds 5 minutes later. */
 export function nextRoundEnd(mode: Mode, now: number): number {
-  if (mode === 'fast') return now + MODE.fast.roundMs;
+  if (mode !== 'normal') return now + MODE[mode].roundMs;
   const p = zurichParts(now);
   const offset = Date.UTC(p.y, p.m - 1, p.d, p.h, p.mi, p.s) - Math.floor(now / 1000) * 1000; // local minus UTC
   for (let add = 0; add < 3; add++) for (const h of NORMAL_ROUND_HOURS) {
@@ -373,10 +373,58 @@ export function applyOrder(w: World, map: GameMap, pid: string, o: Order): Resul
     for (const u of UNITS) t.troops[u] -= troops[u];
     const a: Army = { id: 'a' + w.nextId++, owner: pid, troops, path, from: o.from, at: o.from, attack, battleRounds: 0, size0: n, created: w.round };
     w.armies.push(a);
+    if (w.mode === 'live') {
+      const before = w.log.length;
+      marchNow(w, map, a);
+      const news = w.log.slice(before).map(e => e.text).filter(x => !x.startsWith('Kampf um'));
+      return { ok: true, text: attack ? (news.join(' ') || `Angriff auf ${map[o.to].name} ausgeführt.`) : `${fmt(n)} Soldaten sind in ${map[o.to].name} angekommen.` };
+    }
     const rounds = Math.ceil(path.length / armySpeed(troops));
     return { ok: true, text: `${fmt(n)} Soldaten ziehen ${attack ? 'zum Angriff auf' : 'nach'} ${map[o.to].name}, ${rounds === 1 ? 'Ankunft nächste Runde' : `Ankunft in ${rounds} Runden`}.` };
   }
   return fail('Unbekannter Befehl.');
+}
+
+/** One combat round of an army standing at a foreign territory. 'done' when the army is gone (won, lost, retreated or merged). */
+function battleStep(w: World, map: GameMap, a: Army, log: (e: Omit<LogEntry, 'round'>) => void): 'done' | 'fighting' | 'retreat' {
+  const id = a.at, t = w.territories[id];
+  if (friendly(w, a.owner, t.owner)) { if (t.owner === a.owner) { for (const u of UNITS) t.troops[u] += a.troops[u]; w.armies.splice(w.armies.indexOf(a), 1); } return 'done'; }
+  const attacker = w.players[a.owner];
+  const defName = t.owner ? w.players[t.owner].realm : 'Einheimische';
+  if (a.battleRounds === 0) a.size0 = total(a.troops);
+  if (total(t.troops) > 0) {
+    const res = combatRound({ troops: a.troops, mult: stageMult(attacker.stage) }, { troops: t.troops, mult: (t.owner ? stageMult(w.players[t.owner].stage) : 1) * (1 + defenceBonus(map, w, id, a.troops)) });
+    for (const u of UNITS) { a.troops[u] -= res.attLoss[u]; t.troops[u] -= res.defLoss[u]; }
+    a.battleRounds++;
+    log({ kind: 'kampf', text: `Kampf um ${map[id].name}: ${attacker.realm} gegen ${defName}. Kraft ${fmt(res.pa)} gegen ${fmt(res.pd)}, Verluste ${fmt(total(res.attLoss))} und ${fmt(total(res.defLoss))}.`, who: [a.owner, ...(t.owner ? [t.owner] : [])], at: id });
+  }
+  if (total(t.troops) <= 0 && total(a.troops) > 0) { conquer(w, map, a, id, log); return 'done'; }
+  if (total(a.troops) <= 0) { w.armies.splice(w.armies.indexOf(a), 1); log({ kind: 'kampf', text: `Der Angriff von ${attacker.realm} auf ${map[id].name} ist gescheitert.`, who: [a.owner, ...(t.owner ? [t.owner] : [])], at: id }); return 'done'; }
+  const lost = 1 - total(a.troops) / Math.max(1, a.size0);
+  if ((attacker.retreat > 0 && lost * 100 >= attacker.retreat) || a.battleRounds >= MAX_BATTLE_ROUNDS) {
+    log({ kind: 'kampf', text: `${attacker.realm} zieht sich aus ${map[id].name} zurück${a.battleRounds >= MAX_BATTLE_ROUNDS ? ' (3 Runden ohne Entscheidung, der Verteidiger hält)' : ''}.`, who: [a.owner, ...(t.owner ? [t.owner] : [])], at: id });
+    a.at = a.from; a.path = [a.from]; a.attack = false; a.battleRounds = 0;
+    if (!friendly(w, a.owner, w.territories[a.from].owner)) { w.armies.splice(w.armies.indexOf(a), 1); }
+    return 'retreat';
+  }
+  return 'fighting';
+}
+
+/** Live worlds: the army marches and fights at once, until the territory falls, the attack fails or it turns back. */
+function marchNow(w: World, map: GameMap, a: Army) {
+  const log = (e: Omit<LogEntry, 'round'>) => w.log.push({ round: w.round, ...e });
+  while (a.path.length) {
+    const next = a.path[0], nt = w.territories[next];
+    if (!friendly(w, a.owner, nt.owner) || (a.path.length === 1 && a.attack)) { a.at = next; break; }
+    a.at = next; a.path.shift();
+  }
+  const home = () => { const t = w.territories[a.at]; if (w.armies.includes(a) && t.owner === a.owner) { for (const u of UNITS) t.troops[u] += a.troops[u]; w.armies.splice(w.armies.indexOf(a), 1); } };
+  if (!a.path.length) return home();
+  for (let i = 0; i < MAX_BATTLE_ROUNDS + 1 && w.armies.includes(a); i++) {
+    const r = battleStep(w, map, a, log);
+    if (r === 'retreat') { a.path = []; return home(); }
+    if (r === 'done') return;
+  }
 }
 
 export function cancelArmy(w: World, pid: string, armyId: string): Result {
@@ -450,9 +498,33 @@ export function unitCost(w: World, map: GameMap, pid: string, u: Unit) { return 
 export function shipCost(w: World, map: GameMap, pid: string, s: Ship) { return hasPerk(w, map, pid, 'schiffe') ? discount(SHIPS[s].cost, PERK_DISCOUNT) : SHIPS[s].cost; }
 export function buildCost(w: World, map: GameMap, pid: string, b: Building, lvl: number) { const c = BUILDINGS[b].cost(lvl); return b === 'festung' && hasPerk(w, map, pid, 'festung') ? discount(c, PERK_DISCOUNT) : c; }
 
+/** Chance that a lot number is drawn in a round (two different numbers, 2d6 without 7). */
+const WAYS: Record<number, number> = { 2: 1, 3: 2, 4: 3, 5: 4, 6: 5, 8: 5, 9: 4, 10: 3, 11: 2, 12: 1 };
+export function hitChance(n: number) {
+  const p = (WAYS[n] ?? 0) / 30;
+  let second = 0;
+  for (const [k, wk] of Object.entries(WAYS)) if (+k !== n) second += (wk / 30) * ((WAYS[n] ?? 0) / (30 - wk));
+  return p + second;
+}
+/** Expected income per round: harvest weighted by the chance of each lot number, plus fishing boats. */
+export function incomeOf(w: World, map: GameMap, pid: string): Stock {
+  const out = Object.fromEntries(RES.map(k => [k, 0])) as Stock;
+  for (const [id, t] of Object.entries(w.territories)) {
+    if (t.owner !== pid) continue;
+    const q = hitChance(w.numbers[id]);
+    const full = harvestWith(w, map, id, true), miss = harvestWith(w, map, id, false);
+    for (const k of RES) out[k] += q * full[k] + (1 - q) * miss[k];
+    if (t.buildings.fischerei && t.buildings.hafen && fleetOf(t).fishing) out.nahrung += t.buildings.fischerei * FISH_FOOD;
+  }
+  for (const k of RES) out[k] = Math.round(out[k]);
+  return out;
+}
+
 export function harvest(w: World, map: GameMap, id: string): Stock {
+  return harvestWith(w, map, id, !!w.dice && w.dice.includes(w.numbers[id]));
+}
+function harvestWith(w: World, map: GameMap, id: string, hit: boolean): Stock {
   const t = w.territories[id];
-  const hit = !!w.dice && w.dice.includes(w.numbers[id]);
   const f = HARVEST_BASE * (hit ? 1 : HARVEST_MISS) * CITY_PROD[t.ruin ? 'dorf' : t.city];
   const m = map[id], boost = specialityBoost(m, t.buildings.werk || 0);
   return Object.fromEntries(RES.map(k => [k, Math.round(f * (m.weights[k] || 0) / 100 * (k === m.res ? boost : 1))])) as Stock;
@@ -534,25 +606,7 @@ export function resolveRound(w: World, map: GameMap, now: number) {
   // 4. combat: one round per army at a foreign territory
   for (const a of fights) {
     if (!w.armies.includes(a)) continue;
-    const id = a.at, t = w.territories[id];
-    if (friendly(w, a.owner, t.owner)) { if (t.owner === a.owner) { for (const u of UNITS) t.troops[u] += a.troops[u]; w.armies.splice(w.armies.indexOf(a), 1); } continue; }
-    const attacker = w.players[a.owner];
-    const defName = t.owner ? w.players[t.owner].realm : 'Einheimische';
-    if (a.battleRounds === 0) a.size0 = total(a.troops);
-    if (total(t.troops) > 0) {
-      const res = combatRound({ troops: a.troops, mult: stageMult(attacker.stage) }, { troops: t.troops, mult: (t.owner ? stageMult(w.players[t.owner].stage) : 1) * (1 + defenceBonus(map, w, id, a.troops)) });
-      for (const u of UNITS) { a.troops[u] -= res.attLoss[u]; t.troops[u] -= res.defLoss[u]; }
-      a.battleRounds++;
-      log({ kind: 'kampf', text: `Kampf um ${map[id].name}: ${attacker.realm} gegen ${defName}. Kraft ${fmt(res.pa)} gegen ${fmt(res.pd)}, Verluste ${fmt(total(res.attLoss))} und ${fmt(total(res.defLoss))}.`, who: [a.owner, ...(t.owner ? [t.owner] : [])], at: id });
-    }
-    if (total(t.troops) <= 0 && total(a.troops) > 0) { conquer(w, map, a, id, log); continue; }
-    if (total(a.troops) <= 0) { w.armies.splice(w.armies.indexOf(a), 1); log({ kind: 'kampf', text: `Der Angriff von ${attacker.realm} auf ${map[id].name} ist gescheitert.`, who: [a.owner, ...(t.owner ? [t.owner] : [])], at: id }); continue; }
-    const lost = 1 - total(a.troops) / Math.max(1, a.size0);
-    if ((attacker.retreat > 0 && lost * 100 >= attacker.retreat) || a.battleRounds >= MAX_BATTLE_ROUNDS) {
-      log({ kind: 'kampf', text: `${attacker.realm} zieht sich aus ${map[id].name} zurück${a.battleRounds >= MAX_BATTLE_ROUNDS ? ' (3 Runden ohne Entscheidung, der Verteidiger hält)' : ''}.`, who: [a.owner, ...(t.owner ? [t.owner] : [])], at: id });
-      a.at = a.from; a.path = [a.from]; a.attack = false; a.battleRounds = 0;
-      if (!friendly(w, a.owner, w.territories[a.from].owner)) { w.armies.splice(w.armies.indexOf(a), 1); }
-    }
+    battleStep(w, map, a, log);
   }
 
   // ships sailing home, trade carts on the road
@@ -577,7 +631,7 @@ export function resolveRound(w: World, map: GameMap, now: number) {
     if (p.out || p.cpu) continue;
     const idle = now - p.lastSeen;
     if (w.mode === 'normal' && idle > MODE.normal.inactiveMs) { eliminate(w, p, 'inaktiv', log); continue; }
-    if (w.mode === 'fast' && idle > MODE.fast.inactiveMs && !p.auto) { p.auto = true; log({ kind: 'welt', text: `${p.realm} ist nicht mehr da, der Computer übernimmt.`, who: [p.id] }); }
+    if (w.mode !== 'normal' && idle > MODE[w.mode].inactiveMs && !p.auto) { p.auto = true; log({ kind: 'welt', text: `${p.realm} ist nicht mehr da, der Computer übernimmt.`, who: [p.id] }); }
   }
   checkWinner(w, map, log);
   w.round++;
@@ -718,7 +772,7 @@ export function tick(w: World, map: GameMap, now: number): number {
     const active = Object.values(w.players).filter(p => !p.out);
     // "all ready" only counts when at least one person plays; computers alone wait for the clock
     const people = active.filter(p => !p.cpu && !p.auto);
-    const allReady = people.length > 0 && active.every(p => p.ready);
+    const allReady = w.mode !== 'live' && people.length > 0 && active.every(p => p.ready); // live worlds run by the clock
     if (now < w.roundEndsAt && !allReady) break;
     resolveRound(w, map, now);
     n++;

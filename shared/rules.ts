@@ -121,10 +121,12 @@ export const GENERALS_START = 4;
 export const GENERALS_MAX = 10;
 export const generals = (cities: number) => Math.min(GENERALS_MAX, GENERALS_START + Math.floor(cities / 3));
 
-export type Mode = 'normal' | 'fast';
+export type Mode = 'normal' | 'fast' | 'live';
 export const MODE: Record<Mode, { label: string; roundMs: number; allianceLockRound: number; inactiveMs: number }> = {
   normal: { label: 'Normalwelt', roundMs: 12 * 3600_000, allianceLockRound: 14, inactiveMs: 4 * 24 * 3600_000 },
-  fast: { label: 'Schnellwelt', roundMs: 5 * 60_000, allianceLockRound: 6, inactiveMs: 3 * 5 * 60_000 }
+  fast: { label: 'Schnellwelt', roundMs: 5 * 60_000, allianceLockRound: 6, inactiveMs: 3 * 5 * 60_000 },
+  // live: resources every minute, attacks are fought at once (no marching rounds)
+  live: { label: 'Livewelt', roundMs: 60_000, allianceLockRound: 30, inactiveMs: 10 * 60_000 }
 };
 /** Normal worlds end their rounds at 08:00 and 20:00 Swiss time. */
 export const NORMAL_ROUND_HOURS = [8, 20];
