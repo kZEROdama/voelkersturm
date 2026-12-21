@@ -32,6 +32,8 @@ export interface Store {
   invites(userId: number): Promise<Invite[]>;
   dropInvite(worldId: number, userId: number): Promise<void>;
   isInvited(worldId: number, userId: number): Promise<boolean>;
+  removeMember(worldId: number, userId: number): Promise<void>;
+  deleteWorld(worldId: number): Promise<void>;
 }
 
 const memberCount = (w: World) => Object.keys(w.players).length;
@@ -39,6 +41,7 @@ const memberCount = (w: World) => Object.keys(w.players).length;
 export class MemoryStore implements Store {
   users: User[] = []; sessions = new Map<string, { userId: number; expires: number }>(); worlds = new Map<number, { creator: number; isPrivate: boolean; json: string }>();
   members: { worldId: number; userId: number; playerId: string }[] = []; msgs: ChatMsg[] = [];
+  lastWorld = 0;
   links: { from: number; to: number; accepted: boolean }[] = []; inv: { worldId: number; from: number; to: number; at: number }[] = [];
   async init() {}
   async createUser(email: string, name: string, hash: string) { const u = { id: this.users.length + 1, email, name, hash, created: Date.now() }; this.users.push(u); return u; }
@@ -47,7 +50,7 @@ export class MemoryStore implements Store {
   async createSession(token: string, userId: number, expires: number) { this.sessions.set(token, { userId, expires }); }
   async sessionUser(token: string) { const s = this.sessions.get(token); return s && s.expires > Date.now() ? s.userId : null; }
   async deleteSession(token: string) { this.sessions.delete(token); }
-  async createWorld(_name: string, _mode: string, creator: number, isPrivate: boolean, make: (id: number) => World) { const id = this.worlds.size + 1; const w = make(id); this.worlds.set(id, { creator, isPrivate, json: JSON.stringify(w) }); return w; }
+  async createWorld(_name: string, _mode: string, creator: number, isPrivate: boolean, make: (id: number) => World) { const id = ++this.lastWorld; const w = make(id); this.worlds.set(id, { creator, isPrivate, json: JSON.stringify(w) }); return w; }
   async loadWorld(id: number) { const r = this.worlds.get(id); if (!r) return null; const data = JSON.parse(r.json) as World; return { id, name: data.name, mode: data.mode, status: data.status, creator: r.creator, isPrivate: r.isPrivate, players: memberCount(data), round: data.round, data }; }
   async saveWorld(w: World) { const r = this.worlds.get(w.id)!; r.json = JSON.stringify(w); }
   async listWorlds(userId: number) {
@@ -85,6 +88,11 @@ export class MemoryStore implements Store {
   }
   async dropInvite(worldId: number, userId: number) { this.inv = this.inv.filter(i => !(i.worldId === worldId && i.to === userId)); }
   async isInvited(worldId: number, userId: number) { return this.inv.some(i => i.worldId === worldId && i.to === userId); }
+  async removeMember(worldId: number, userId: number) { this.members = this.members.filter(m => !(m.worldId === worldId && m.userId === userId)); }
+  async deleteWorld(worldId: number) {
+    this.worlds.delete(worldId); this.members = this.members.filter(m => m.worldId !== worldId);
+    this.inv = this.inv.filter(i => i.worldId !== worldId); this.msgs = this.msgs.filter(m => m.worldId !== worldId);
+  }
 }
 
 export class MysqlStore implements Store {
@@ -158,6 +166,11 @@ export class MysqlStore implements Store {
   }
   async dropInvite(worldId: number, userId: number) { await this.pool.execute('DELETE FROM invites WHERE world_id = ? AND to_user = ?', [worldId, userId]); }
   async isInvited(worldId: number, userId: number) { const [rows] = await this.pool.execute<mysql.RowDataPacket[]>('SELECT 1 FROM invites WHERE world_id = ? AND to_user = ?', [worldId, userId]); return rows.length > 0; }
+  async removeMember(worldId: number, userId: number) { await this.pool.execute('DELETE FROM world_members WHERE world_id = ? AND user_id = ?', [worldId, userId]); }
+  async deleteWorld(worldId: number) {
+    for (const t of ['world_members', 'invites', 'chat']) await this.pool.execute(`DELETE FROM ${t} WHERE world_id = ?`, [worldId]);
+    await this.pool.execute('DELETE FROM worlds WHERE id = ?', [worldId]);
+  }
 }
 
 export function makeStore(): Store {

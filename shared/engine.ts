@@ -84,6 +84,24 @@ export function removeComputer(w: World, pid: string): Result {
   Object.values(w.players).forEach((q, i) => { q.color = PLAYER_COLORS[i % PLAYER_COLORS.length]; });
   return { ok: true, text: `${p.realm} ist entfernt.` };
 }
+/** A player leaves: before the start the realm disappears, later it gives up and its land becomes neutral. */
+export function leaveWorld(w: World, map: GameMap, pid: string): Result {
+  const p = w.players[pid];
+  if (!p) return fail('Du spielst in dieser Welt nicht mit.');
+  if (w.status === 'lobby') {
+    delete w.players[pid];
+    Object.values(w.players).forEach((q, i) => { q.color = PLAYER_COLORS[i % PLAYER_COLORS.length]; });
+    return { ok: true, text: 'Du hast die Welt verlassen.' };
+  }
+  if (w.status === 'running' && !p.out) {
+    for (const t of Object.values(w.territories)) if (t.owner === pid) { t.owner = null; t.taken = false; t.jobs = []; t.training = {}; if (t.city === 'hauptstadt') t.city = 'stadt'; }
+    p.capital = null;
+    const log = (e: Omit<LogEntry, 'round'>) => w.log.push({ round: w.round, ...e });
+    eliminate(w, p, 'aufgegeben', log);
+    checkWinner(w, map, log);
+  }
+  return { ok: true, text: 'Du hast die Welt verlassen.' };
+}
 const runComputers = (w: World, map: GameMap) => {
   for (const p of Object.values(w.players)) if (!p.out && (p.cpu || p.auto)) { aiTurn(w, map, p.id); p.ready = true; }
 };
@@ -452,7 +470,7 @@ const cityRank = (w: World, id: string) => ({ dorf: 0, stadt: 1, hauptstadt: 2 }
 function eliminate(w: World, p: Player, reason: string, log: (e: Omit<LogEntry, 'round'>) => void) {
   p.out = true; p.outReason = reason; p.ready = true;
   w.armies = w.armies.filter(a => a.owner !== p.id);
-  log({ kind: 'welt', text: `${p.realm} ist ${reason === 'inaktiv' ? 'wegen Inaktivität ausgeschieden' : reason}.`, who: [p.id] });
+  log({ kind: 'welt', text: `${p.realm} ${reason === 'inaktiv' ? 'ist wegen Inaktivität ausgeschieden' : reason === 'aufgegeben' ? 'gibt auf, das Land wird neutral' : 'ist ' + reason}.`, who: [p.id] });
 }
 
 export function lockAlliances(w: World, log: (e: Omit<LogEntry, 'round'>) => void) {

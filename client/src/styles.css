@@ -147,3 +147,5 @@ h3 { font-size: 13px; text-transform: uppercase; letter-spacing: 0.06em; color: 
 .code { font-family: ui-monospace, Menlo, monospace; user-select: all; }
 .lobbyworld li .btn-ghost { margin-left: 8px; }
 .cpu-add { margin: 8px 0 12px; }
+.btn-ghost.danger { color: #9b2c2c; border-color: rgba(155, 44, 44, .5); }
+a.btn-brown { display: inline-flex; align-items: center; text-decoration: none; padding: 6px 12px; }

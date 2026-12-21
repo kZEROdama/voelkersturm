@@ -2,7 +2,7 @@ import type { WorldView } from '../../shared/view';
 
 export type View = WorldView & { creator: boolean; serverTime: number };
 export interface Me { id: number; name: string; email: string }
-export interface WorldItem { id: number; name: string; mode: 'normal' | 'fast'; status: 'lobby' | 'running' | 'ended'; round: number; roundEndsAt: number; players: string[]; creator: boolean; isPrivate: boolean; startCities: number; me: null | { realm: string; out: boolean; territories: number } }
+export interface WorldItem { id: number; name: string; mode: 'normal' | 'fast'; status: 'lobby' | 'running' | 'ended'; round: number; roundEndsAt: number; players: string[]; creator: boolean; canDelete: boolean; isPrivate: boolean; startCities: number; me: null | { realm: string; out: boolean; territories: number } }
 export interface ChatMsg { id: number; playerId: string; realm: string; text: string; at: number }
 
 export class ApiError extends Error { constructor(public status: number, message: string) { super(message); } }

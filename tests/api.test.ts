@@ -94,4 +94,41 @@ describe.each(stores)('api with %s store', (_name, make) => {
     expect(v.world.round).toBe(2);
     s.close();
   });
+
+  it('invites by e-mail, leaves and deletes worlds', async () => {
+    const { s, client } = await server(make);
+    const tag = Date.now().toString(36) + 'l';
+    const a = client(), b = client();
+    await a('POST', '/api/register', { email: `a${tag}@test.ch`, name: 'Anna', password: 'geheim12345' });
+    const rb = (await b('POST', '/api/register', { email: `b${tag}@test.ch`, name: 'Beat', password: 'geheim12345' })).body;
+    const id = (await a('POST', '/api/worlds', { mode: 'fast', realm: 'Aurelia', mission: 'land' })).body.id;
+    const none = (await a('POST', `/api/worlds/${id}/invite-email`, { email: `niemand${tag}@test.ch` })).body;
+    expect(none.noAccount).toBe(true);
+    expect((await a('POST', `/api/worlds/${id}/invite-email`, { email: `B${tag}@test.ch` })).body.text).toMatch(/Beat ist eingeladen und hat eine Freundschaftsanfrage/);
+    expect((await b('GET', '/api/friends')).body.invites[0].worldId).toBe(id);
+    expect((await b('GET', '/api/friends')).body.friends[0]).toMatchObject({ status: 'anfrage' });
+    await b('POST', `/api/worlds/${id}/join`, { realm: 'Nordwind', mission: 'land' });
+    // the founder cannot leave before the start, others can
+    expect((await a('POST', `/api/worlds/${id}/leave`)).status).toBe(400);
+    expect((await b('POST', `/api/worlds/${id}/leave`)).status).toBe(200);
+    expect((await a('GET', `/api/worlds/${id}`)).body.players).toHaveLength(1);
+    // running world: Beat gives up, his land becomes neutral, Anna wins as the last one
+    await b('POST', `/api/worlds/${id}/join`, { realm: 'Nordwind', mission: 'land' });
+    await a('POST', `/api/worlds/${id}/start`);
+    let list = (await a('GET', '/api/worlds')).body.find((w: { id: number }) => w.id === id);
+    expect(list.canDelete).toBe(false);
+    expect((await a('POST', `/api/worlds/${id}/delete`)).status).toBe(400);
+    expect((await b('POST', `/api/worlds/${id}/leave`)).status).toBe(200);
+    expect((await b('GET', '/api/worlds')).body.some((w: { id: number }) => w.id === id)).toBe(false);
+    const v = (await a('GET', `/api/worlds/${id}`)).body;
+    expect(v.world.status).toBe('ended');
+    expect(Object.values(v.territories).some((t: any) => t.owner === v.players[1].id)).toBe(false);
+    list = (await a('GET', '/api/worlds')).body.find((w: { id: number }) => w.id === id);
+    expect(list.canDelete).toBe(true);
+    expect((await b('POST', `/api/worlds/${id}/delete`)).status).toBe(403);
+    expect((await a('POST', `/api/worlds/${id}/delete`)).status).toBe(200);
+    expect((await a('GET', `/api/worlds/${id}`)).status).toBe(404);
+    expect(rb.id).toBeGreaterThan(0);
+    s.close();
+  });
 });

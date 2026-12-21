@@ -5,7 +5,7 @@ import { randomBytes, randomInt } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { MAP } from '../shared/map';
-import { addComputer, addPlayer, allianceAction, applyOrder, cancelArmy, createWorld, removeComputer, startWorld, tick } from '../shared/engine';
+import { addComputer, addPlayer, allianceAction, applyOrder, cancelArmy, createWorld, leaveWorld, removeComputer, startWorld, tick } from '../shared/engine';
 import { viewFor } from '../shared/view';
 import { MISSIONS, MODE, RETREAT_OPTIONS } from '../shared/rules';
 import type { MissionType, Mode } from '../shared/rules';
@@ -37,16 +37,16 @@ function cookie(req: Request, name: string) {
   return null;
 }
 
-// very small login throttle: 10 attempts per 10 minutes per IP
-const attempts = new Map<string, number[]>();
-function throttle(ip: string) {
-  const now = Date.now(); const list = (attempts.get(ip) || []).filter(t => now - t < 10 * 60_000);
-  if (list.length >= 10) throw new HttpError(429, 'Zu viele Versuche. Bitte in 10 Minuten nochmals.');
-  list.push(now); attempts.set(ip, list);
-}
 
 export function createApp(store: Store, opts: { secureCookies?: boolean; cronKey?: string; clientDir?: string } = {}) {
   const app = express();
+  // very small throttle: 10 attempts per 10 minutes per key (IP for logins, user for friend requests and invites)
+  const attempts = new Map<string, number[]>();
+  function throttle(key: string) {
+    const now = Date.now(); const list = (attempts.get(key) || []).filter(t => now - t < 10 * 60_000);
+    if (list.length >= 10) throw new HttpError(429, 'Zu viele Versuche. Bitte in 10 Minuten nochmals.');
+    list.push(now); attempts.set(key, list);
+  }
   app.disable('x-powered-by');
   app.set('trust proxy', 1);
   app.use(express.json({ limit: '64kb' }));
@@ -84,6 +84,8 @@ export function createApp(store: Store, opts: { secureCookies?: boolean; cronKey
     return p;
   }
   const friendCode = (u: { id: number; name: string }) => `${u.name}#${u.id}`;
+  /** People other than `userId` who still play in a running world (computers do not count). */
+  const othersPlaying = (w: World, userId: number) => w.status !== 'running' ? 0 : Object.values(w.players).filter(p => !p.cpu && !p.out && p.userId !== userId).length;
 
   // ---------- accounts ----------
   app.post('/api/register', wrap(async (req, res) => {
@@ -116,7 +118,7 @@ export function createApp(store: Store, opts: { secureCookies?: boolean; cronKey
     for (const r of rows) if (r.data.status === 'running' && tick(r.data, MAP, Date.now())) await store.saveWorld(r.data);
     return rows.map(r => {
       const me = playerOf(r.data, u.id);
-      return { id: r.id, name: r.data.name, mode: r.data.mode, status: r.data.status, round: r.data.round, roundEndsAt: r.data.roundEndsAt, players: Object.values(r.data.players).map(p => p.realm), creator: r.creator === u.id, isPrivate: r.isPrivate, startCities: r.data.startCities, me: me ? { realm: me.realm, out: me.out, territories: Object.values(r.data.territories).filter(t => t.owner === me.id).length } : null };
+      return { id: r.id, name: r.data.name, mode: r.data.mode, status: r.data.status, round: r.data.round, roundEndsAt: r.data.roundEndsAt, players: Object.values(r.data.players).map(p => p.realm), creator: r.creator === u.id, canDelete: r.creator === u.id && othersPlaying(r.data, u.id) === 0, isPrivate: r.isPrivate, startCities: r.data.startCities, me: me ? { realm: me.realm, out: me.out, territories: Object.values(r.data.territories).filter(t => t.owner === me.id).length } : null };
     });
   }));
   app.post('/api/worlds', wrap(async req => {
@@ -234,6 +236,44 @@ export function createApp(store: Store, opts: { secureCookies?: boolean; cronKey
     if (playerOf(row.data, to)) throw bad(`${f.name} spielt schon mit.`);
     await store.invite(id, u.id, to);
     return { ok: true, text: `${f.name} ist eingeladen.` };
+  }));
+  app.post('/api/worlds/:id/invite-email', wrap(async req => {
+    const u = await needUser(req); const id = worldId(req);
+    throttle('invite:' + u.id);
+    const email = String(req.body?.email ?? '').trim().toLowerCase();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw bad('Bitte eine gültige E-Mail-Adresse angeben.');
+    const row = await store.loadWorld(id); if (!row) throw new HttpError(404, 'Diese Welt gibt es nicht.');
+    if (!playerOf(row.data, u.id)) throw new HttpError(403, 'Du spielst in dieser Welt nicht mit.');
+    if (row.data.status !== 'lobby') throw bad('Die Welt läuft schon.');
+    const other = await store.userByEmail(email);
+    if (!other) return { ok: true, noAccount: true, text: 'Zu dieser E-Mail gibt es noch kein Konto. Schick die Einladung mit deinem Mailprogramm.' };
+    if (other.id === u.id) throw bad('Das bist du selbst.');
+    if (playerOf(row.data, other.id)) throw bad(`${other.name} spielt schon mit.`);
+    await store.invite(id, u.id, other.id);
+    const fr = await store.requestFriend(u.id, other.id);
+    return { ok: true, text: `${other.name} ist eingeladen${fr === 'gesendet' ? ' und hat eine Freundschaftsanfrage bekommen' : ''}.` };
+  }));
+  app.post('/api/worlds/:id/leave', wrap(async req => {
+    const u = await needUser(req); const id = worldId(req);
+    return withWorld(id, async () => {
+      const row = await store.loadWorld(id); if (!row) throw new HttpError(404, 'Diese Welt gibt es nicht.');
+      const p = playerOf(row.data, u.id); if (!p) throw new HttpError(403, 'Du spielst in dieser Welt nicht mit.');
+      if (row.data.status === 'lobby' && row.creator === u.id) throw bad('Wer die Welt gegründet hat, kann sie vor dem Start nur löschen.');
+      const r = leaveWorld(row.data, MAP, p.id);
+      if (!r.ok) throw bad(r.error);
+      await store.saveWorld(row.data); await store.removeMember(id, u.id);
+      return r;
+    });
+  }));
+  app.post('/api/worlds/:id/delete', wrap(async req => {
+    const u = await needUser(req); const id = worldId(req);
+    return withWorld(id, async () => {
+      const row = await store.loadWorld(id); if (!row) throw new HttpError(404, 'Diese Welt gibt es nicht.');
+      if (row.creator !== u.id) throw new HttpError(403, 'Löschen kann nur, wer die Welt gegründet hat.');
+      if (othersPlaying(row.data, u.id) > 0) throw bad('In dieser Welt spielen noch andere mit. Du kannst sie verlassen, aber nicht löschen.');
+      await store.deleteWorld(id);
+      return { ok: true, text: `Die Welt «${row.data.name}» ist gelöscht.` };
+    });
   }));
   app.post('/api/invites/:id/decline', wrap(async req => { const u = await needUser(req); await store.dropInvite(worldId(req), u.id); return { ok: true }; }));
 

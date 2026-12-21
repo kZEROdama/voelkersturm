@@ -52,6 +52,14 @@ export function Lobby({ me, onOpen, onLogout }: { me: Me; onOpen: (id: number) =
     catch (err) { setError((err as Error).message); } finally { setBusy(false); }
   }
 
+  async function remove(w: WorldItem, how: 'leave' | 'delete') {
+    const q = how === 'delete'
+      ? `Die Welt «${w.name}» endgültig löschen? Das lässt sich nicht rückgängig machen.`
+      : w.status === 'running' ? `«${w.name}» verlassen? Du gibst auf, dein Land wird neutral. Das lässt sich nicht rückgängig machen.` : `«${w.name}» aus deiner Liste entfernen?`;
+    if (!confirm(q)) return;
+    setError('');
+    try { await api('POST', `/api/worlds/${w.id}/${how}`); load(); } catch (e) { setError((e as Error).message); }
+  }
   const mine = worlds?.filter(w => w.me) ?? [];
   const open = worlds?.filter(w => !w.me && w.status === 'lobby') ?? [];
   return (
@@ -72,7 +80,12 @@ export function Lobby({ me, onOpen, onLogout }: { me: Me; onOpen: (id: number) =
               <div key={w.id} className="world-item">
                 <div className="row-between"><b>{w.name}</b><span className="fine">{MODE[w.mode].label}</span></div>
                 <div className="fine">{w.status === 'lobby' ? `Wartet auf Start · ${w.players.length} von 10` : w.status === 'running' ? `Runde ${w.round} · nächste in ${countdown(w.roundEndsAt - Date.now())}` : 'Beendet'} · {w.me?.realm}</div>
-                <button className="btn-brown small" onClick={() => onOpen(w.id)}>{w.status === 'lobby' ? 'Öffnen' : 'Weiterspielen'}</button>
+                <div className="row-end">
+                  {w.canDelete
+                    ? <button className="btn-ghost small" onClick={() => remove(w, 'delete')}>Löschen</button>
+                    : <button className="btn-ghost small" onClick={() => remove(w, 'leave')}>{w.status === 'ended' ? 'Entfernen' : 'Verlassen'}</button>}
+                  <button className="btn-brown small" onClick={() => onOpen(w.id)}>{w.status === 'lobby' ? 'Öffnen' : w.status === 'ended' ? 'Ansehen' : 'Weiterspielen'}</button>
+                </div>
               </div>
             ))}
           </section>

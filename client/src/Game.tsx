@@ -116,6 +116,12 @@ function WorldLobby({ view, id, onBack, reload }: { view: View; id: number; onBa
   const [cpuMission, setCpuMission] = useState<MissionType | 'zufall'>('zufall');
   const [friends, setFriends] = useState<FriendsData | null>(null);
   const [invited, setInvited] = useState<number[]>([]);
+  const [mailto, setMailto] = useState('');
+  const leave = async (how: 'leave' | 'delete') => {
+    if (!confirm(how === 'delete' ? 'Diese Welt endgültig löschen?' : 'Diese Welt verlassen?')) return;
+    setError('');
+    try { await api('POST', `/api/worlds/${id}/${how}`); onBack(); } catch (e) { setError((e as Error).message); }
+  };
   useEffect(() => { if (view.me) api<FriendsData>('GET', '/api/friends').then(setFriends).catch(() => {}); }, [!!view.me]);
   const link = `${location.origin}/#/welt/${id}`;
   const call = async (url: string, body?: unknown) => { setError(''); setNote(''); try { const r = await api<{ text?: string }>('POST', url, body); if (r?.text) setNote(r.text); reload(); return true; } catch (e) { setError((e as Error).message); return false; } };
@@ -142,12 +148,26 @@ function WorldLobby({ view, id, onBack, reload }: { view: View; id: number; onBa
         {view.me && (
           <>
             <h3>Freunde einladen</h3>
-            {friends && !pals.length && <p className="fine">Noch keine Freunde in deiner Liste. Füge sie in der Übersicht mit ihrem Freundescode hinzu, oder schick ihnen den Link unten.</p>}
+            {friends && !pals.length && <p className="fine">Gib die E-Mail-Adresse eines Freundes ein. Hat er schon ein Konto, bekommt er die Einladung direkt im Spiel, sonst schreibst du ihm mit deinem Mailprogramm.</p>}
             {pals.map(f => (
               <div key={f.id} className="friend-row"><span>👤 {f.name}</span>
                 {invited.includes(f.id) ? <span className="fine">eingeladen ✓</span> : <button className="btn-brown small" onClick={async () => { if (await call(`/api/worlds/${id}/invite`, { userId: f.id })) setInvited(v => [...v, f.id]); }}>Einladen</button>}
               </div>
             ))}
+            <form className="recruit" onSubmit={async e => {
+              e.preventDefault(); const form = e.currentTarget; const email = String(new FormData(form).get('email') || '').trim();
+              setError(''); setNote(''); setMailto('');
+              try {
+                const r = await api<{ text?: string; noAccount?: boolean }>('POST', `/api/worlds/${id}/invite-email`, { email });
+                setNote(r.text || '');
+                if (r.noAccount) setMailto(`mailto:${encodeURIComponent(email)}?subject=${encodeURIComponent('Einladung zu Völkersturm')}&body=${encodeURIComponent(`Hallo!\n\nSpiel mit mir Völkersturm in der Welt «${view.world.name}». Leg auf ${location.origin} ein Konto an und öffne dann diesen Link:\n${link}\n\nBis gleich!`)}`);
+                else form.reset();
+              } catch (err) { setError((err as Error).message); }
+            }}>
+              <input name="email" type="email" required placeholder="E-Mail-Adresse eines Freundes" aria-label="E-Mail-Adresse eines Freundes" />
+              <button className="btn-brown small">Einladen</button>
+            </form>
+            {mailto && <p><a className="btn-brown small" href={mailto}>Einladung per E-Mail schreiben</a></p>}
             <p className="fine">Oder schick diesen Link: <input readOnly value={link} onFocus={e => e.target.select()} /></p>
           </>
         )}
@@ -163,7 +183,10 @@ function WorldLobby({ view, id, onBack, reload }: { view: View; id: number; onBa
         {!view.creator && view.me && <p className="fine">Warte, bis die Welt gestartet wird. Die Seite aktualisiert sich selbst.</p>}
         {note && <p className="fine" role="status">{note}</p>}
         {error && <p className="error">{error}</p>}
-        <button className="btn-ghost" onClick={onBack}>Zurück</button>
+        <div className="row-between">
+          <button className="btn-ghost" onClick={onBack}>Zurück</button>
+          {view.creator ? <button className="btn-ghost danger" onClick={() => leave('delete')}>Welt löschen</button> : view.me && <button className="btn-ghost danger" onClick={() => leave('leave')}>Welt verlassen</button>}
+        </div>
       </div>
     </div>
   );
