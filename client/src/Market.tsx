@@ -49,18 +49,10 @@ export function Market({ view, post }: { view: View; post: (url: string, body?: 
         <div className="ticker">
           {RES.filter(r => r !== 'gold').map(r => {
             const p = prices[r];
-            return (
-              <button key={r} className={'tick' + (r === give ? ' on' : '')} onClick={() => { setGive(r); if (want === r) setWant('gold'); setWn(null); }}>
-                <span className="tickhead"><b>{RES_ICON[r]} {RES_LABEL[r]}</b><span className={'trend ' + p.trend}>{p.trend === 'up' ? '▲ steigt' : p.trend === 'down' ? '▼ sinkt' : '■ stabil'}</span></span>
-                <Spark h={p.history} />
-                <span className="tickrow"><span>Letzter Preis</span><b>{px(p.last)}</b></span>
-                <span className="tickrow"><span>Ø 4 Runden</span><b>{px(p.avg)}</b></span>
-                <span className="tickrow"><span>Kurs</span><b>{px(p.course)}</b></span>
-              </button>
-            );
+            return <TickCard key={r} r={r} view={view} post={post} on={r === give} pick={() => { setGive(r); if (want === r) setWant('gold'); setWn(null); }} />;
           })}
         </div>
-        <p className="fine">Preise in Gold pro Einheit. Ohne Handel gilt der Grundpreis, danach bewegt sich der Kurs mit den Abschlüssen.</p>
+        <p className="fine">Preise in Gold pro Einheit. Der Chart zeigt die Abschlüsse zwischen Spielern; ohne Handel gilt der Grundpreis. Kaufen und Verkaufen geht sofort beim Computer, aber schlechter: Er zahlt nur {Math.round(PC_SELL * 100)} % des Kurses und verlangt {Math.round(PC_BUY * 100)} %. Waren im Wert von höchstens {fmt(PC_LIMIT)} Gold pro Runde{running ? `, noch ${fmt(Math.max(0, view.market.pcLeft))} frei` : ''}. Mit Spielern handelst du kostenlos zum Kurs.</p>
       </section>
 
       <section className="panel">
@@ -136,41 +128,42 @@ export function Market({ view, post }: { view: View; post: (url: string, body?: 
           <p className="fine">{fmt(gn)} {RES_LABEL[give]} gehen sofort in Treuhand. Läuft das Angebot ab oder ziehst du es zurück, bekommst du alles zurück.</p>
         </section>
       )}
-      <PcTrade view={view} post={post} />
       </div>}
     </div>
   );
 }
 
-/** Trading with the computer: always there, but 30 % worse when selling and 40 % dearer when buying. */
-function PcTrade({ view, post }: { view: View; post: (url: string, body?: unknown) => Promise<boolean> }) {
-  const me = view.me!, { prices, pcLeft } = view.market;
-  const [dir, setDir] = useState<'sell' | 'buy'>('sell');
-  const [res, setRes] = useState<Res>('holz');
-  const [n, setN] = useState(500);
-  const course = prices[res].course;
-  const gold = Math.round(n * course * (dir === 'sell' ? PC_SELL : PC_BUY));
-  const value = Math.round(n * course);
-  const problem = n < 1 ? 'Gib eine Menge an.' : value > pcLeft ? `Diese Runde noch Waren im Wert von ${fmt(Math.max(0, pcLeft))} Gold.` : dir === 'sell' && n > me.stock[res] ? `Du hast nur ${fmt(me.stock[res])} ${RES_LABEL[res]}.` : dir === 'buy' && gold > me.stock.gold ? `Dafür fehlen dir ${fmt(gold - me.stock.gold)} Gold.` : '';
+/** One resource on the global market: chart, prices and instant trade with the computer (worse than with players). */
+function TickCard({ r, view, post, on, pick }: { r: Res; view: View; post: (url: string, body?: unknown) => Promise<boolean>; on: boolean; pick: () => void }) {
+  const p = view.market.prices[r], me = view.me, left = Math.max(0, view.market.pcLeft);
+  const running = view.world.status === 'running' && me && !me.out;
+  const [n, setN] = useState(100);
+  const sellPx = p.course * PC_SELL, buyPx = p.course * PC_BUY;
+  const byLimit = Math.floor(left / p.course);
+  const maxSell = me ? Math.min(me.stock[r], byLimit) : 0;
+  const maxBuy = me ? Math.min(Math.floor(me.stock.gold / buyPx), byLimit) : 0;
+  const why = (max: number, dir: 'sell' | 'buy') => n < 1 ? 'Gib eine Menge an.' : n <= max ? '' : Math.round(n * p.course) > left ? `Limit: diese Runde noch Waren im Wert von ${fmt(left)} Gold.` : dir === 'sell' ? `Du hast nur ${fmt(me?.stock[r] ?? 0)} ${RES_LABEL[r]}.` : `Dafür fehlen dir ${fmt(Math.round(n * buyPx) - (me?.stock.gold ?? 0))} Gold.`;
+  const trade = async (dir: 'sell' | 'buy') => { await post('market', { type: 'pc', dir, res: r, n }); };
   return (
-    <section className="panel pctrade">
-      <h2 className="serif">Mit dem Computer handeln</h2>
-      <p className="fine">Sofort möglich, auch wenn kein Spieler passt. Dafür schlechter: Der Computer zahlt nur {Math.round(PC_SELL * 100)} % des Kurses und verlangt {Math.round(PC_BUY * 100)} %. Mit Spielern handelst du kostenlos zum Kurs.</p>
-      <div className="pills">
-        <button className={dir === 'sell' ? 'on' : ''} onClick={() => setDir('sell')}>An Computer verkaufen</button>
-        <button className={dir === 'buy' ? 'on' : ''} onClick={() => setDir('buy')}>Beim Computer kaufen</button>
-      </div>
-      <div className="recruit">
-        <input type="number" min={1} value={n} onChange={e => setN(Math.max(0, Math.floor(Number(e.target.value))))} aria-label="Menge" />
-        <select value={res} onChange={e => setRes(e.target.value as Res)}>{RES.filter(r => r !== 'gold').map(r => <option key={r} value={r}>{RES_ICON[r]} {RES_LABEL[r]}</option>)}</select>
-      </div>
-      <div className="dealbox">
-        <span>{dir === 'sell' ? 'Du bekommst' : 'Du zahlst'} <b>💰 {fmt(gold)} Gold</b></span>
-        <span className="fine">Zum Kurs wären es {fmt(value)} Gold, also {dir === 'sell' ? `${fmt(value - gold)} Gold weniger` : `${fmt(gold - value)} Gold mehr`} als unter Spielern.</span>
-        <span className="fine">Limit: Waren im Wert von {fmt(PC_LIMIT)} Gold pro Runde, noch {fmt(Math.max(0, pcLeft))} frei.</span>
-      </div>
-      <button className="btn-gold" disabled={!!problem} onClick={() => post('market', { type: 'pc', dir, res, n })}>{dir === 'sell' ? 'Verkaufen' : 'Kaufen'}</button>
-      {problem && <p className="fine">{problem}</p>}
-    </section>
+    <div className={'tick' + (on ? ' on' : '')}>
+      <button className="tickpick" onClick={pick} title="Für ein Angebot an Spieler auswählen">
+        <span className="tickhead"><b>{RES_ICON[r]} {RES_LABEL[r]}</b><span className={'trend ' + p.trend}>{p.trend === 'up' ? '▲ steigt' : p.trend === 'down' ? '▼ sinkt' : '■ stabil'}</span></span>
+        <Spark h={p.history} />
+        <span className="tickrow"><span>Letzter Preis</span><b>{px(p.last)}</b></span>
+        <span className="tickrow"><span>Ø 4 Runden</span><b>{px(p.avg)}</b></span>
+        <span className="tickrow"><span>Kurs</span><b>{px(p.course)}</b></span>
+      </button>
+      {running && <div className="tickbuy">
+        <div className="tickbtns">
+          <button className="btn-teal" disabled={!!why(maxBuy, 'buy')} title={why(maxBuy, 'buy') || `${fmt(n)} ${RES_LABEL[r]} für ${fmt(Math.round(n * buyPx))} Gold kaufen`} onClick={() => trade('buy')}>Kaufen<small>{px(buyPx)}</small></button>
+          <button className="btn-gold" disabled={!!why(maxSell, 'sell')} title={why(maxSell, 'sell') || `${fmt(n)} ${RES_LABEL[r]} für ${fmt(Math.round(n * sellPx))} Gold verkaufen`} onClick={() => trade('sell')}>Verkaufen<small>{px(sellPx)}</small></button>
+        </div>
+        <div className="tickqty">
+          <input type="number" min={1} value={n} aria-label={`Menge ${RES_LABEL[r]}`} onChange={e => setN(Math.max(0, Math.floor(Number(e.target.value))))} />
+          <button className="btn-ghost-dark" disabled={maxSell < 1} title={`Alles verkaufen, was das Limit erlaubt: ${fmt(maxSell)}`} onClick={() => setN(maxSell)}>Max</button>
+        </div>
+        <span className="fine">≈ {fmt(Math.round(n * sellPx))} / {fmt(Math.round(n * buyPx))} Gold</span>
+      </div>}
+    </div>
   );
 }

@@ -194,6 +194,15 @@ a.btn-brown { display: inline-flex; align-items: center; text-decoration: none; 
 .market .ticker { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 10px; margin: 12px 0 6px; }
 .market .tick { display: flex; flex-direction: column; gap: 4px; text-align: left; font: inherit; color: inherit; background: #0f1720; border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; cursor: pointer; }
 .market .tick.on { border-color: var(--gold); }
+.market .tick { cursor: default; }
+.market .tickpick { display: flex; flex-direction: column; gap: 4px; text-align: left; font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; }
+.market .tickbuy { display: flex; flex-direction: column; gap: 6px; border-top: 1px solid var(--line); padding-top: 8px; margin-top: 4px; }
+.market .tickbtns { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.market .tickbtns button { display: flex; flex-direction: column; align-items: center; padding: 6px 4px; font-size: 13px; line-height: 1.1; }
+.market .tickbtns small { font-size: 11px; opacity: .8; font-weight: 400; }
+.market .tickqty { display: flex; gap: 6px; }
+.market .tickqty input { flex: 1; min-width: 0; width: 100%; }
+.market .tickqty button { padding: 4px 10px; }
 .market .tickhead { display: flex; justify-content: space-between; align-items: baseline; gap: 6px; }
 .market .tickrow { display: flex; justify-content: space-between; font-size: 12px; color: var(--muted); }
 .market .tickrow b { color: var(--text); }
