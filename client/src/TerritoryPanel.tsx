@@ -8,10 +8,13 @@ import { combatRound, costText, specialityBoost, stageMult } from '../../shared/
 import type { Order } from '../../shared/types';
 import { fmt } from './util';
 import { HarbourPanel } from './Harbour';
+import { landReach, seaReach } from './reach';
+import { MAX_SEA_ROUNDS, SOLDIERS_PER_TRANSPORT } from '../../shared/rules';
+import { seaRounds } from '../../shared/engine';
 
 const sum = (t: Partial<Troops> | null) => (t ? UNITS.reduce((s, u) => s + (t[u] || 0), 0) : 0);
 
-export function TerritoryPanel({ view, id, send, moveFrom, setMoveFrom, onSail }: { view: View; id: string; send: (o: Order) => Promise<boolean>; moveFrom: string | null; setMoveFrom: (id: string | null) => void; onSail: (id: string) => void }) {
+export function TerritoryPanel({ view, id, send, moveFrom, setMoveFrom }: { view: View; id: string; send: (o: Order) => Promise<boolean>; moveFrom: string | null; setMoveFrom: (id: string | null) => void }) {
   const m = MAP[id], t = view.territories[id], me = view.me;
   const owner = view.players.find(p => p.id === t.owner);
   const mine = !!me && t.owner === me.id;
@@ -76,7 +79,7 @@ export function TerritoryPanel({ view, id, send, moveFrom, setMoveFrom, onSail }
               );
             })}
           </div>
-          {!!t.buildings.hafen && <HarbourPanel view={view} id={id} send={send} onSail={() => onSail(id)} />}
+          {!!t.buildings.hafen && <HarbourPanel view={view} id={id} send={send} />}
         </>
       )}
       {!mine && me && <p className="fine">Um hier anzugreifen: Wähle eines deiner Gebiete, klicke «Truppen bewegen» und dann dieses Gebiet.</p>}
@@ -86,7 +89,19 @@ export function TerritoryPanel({ view, id, send, moveFrom, setMoveFrom, onSail }
 
 function MoveDialog({ view, from, to, send, close }: { view: View; from: string; to: string; send: (o: Order) => Promise<boolean>; close: () => void }) {
   const src = view.territories[from], dst = view.territories[to], me = view.me!;
-  const [pick, setPick] = useState<Troops>({ ...(src.troops as Troops) });
+  const byLand = landReach(view, from).has(to);
+  const bySea = !byLand && seaReach(view, from).has(to);
+  const fleet = src.fleet ?? { trans: 0, war: 0, fishing: true };
+  const all = src.troops as Troops;
+  const [trans, setTrans] = useState(() => Math.max(fleet.trans ? 1 : 0, Math.min(fleet.trans, Math.ceil(sum(all) / SOLDIERS_PER_TRANSPORT))));
+  const [escort, setEscort] = useState(0);
+  const cap = bySea ? trans * SOLDIERS_PER_TRANSPORT : sum(all);
+  /** Shrink the chosen troops so they fit on board, filling up to the limit. */
+  const fit = (p: Troops, c: number): Troops => { const t = sum(p); if (t <= c) return p; const k = c / t; const q = Object.fromEntries(UNITS.map(u => [u, Math.floor(p[u] * k)])) as Troops; let rest = c - sum(q); for (const u of UNITS) { const add = Math.min(rest, p[u] - q[u]); q[u] += add; rest -= add; } return q; };
+  const [pick, setPick] = useState<Troops>(() => bySea ? fit({ ...all }, trans * SOLDIERS_PER_TRANSPORT) : { ...all });
+  const n = sum(pick);
+  const setShips = (k: number) => { setTrans(k); setPick(fit(pick, k * SOLDIERS_PER_TRANSPORT)); };
+  const rounds = bySea ? seaRounds(MAP, from, to, me.stage) : 0;
   const attack = dst.owner !== me.id;
   const allied = !!dst.owner && dst.owner !== me.id && !!view.alliances.find(a => a.id === me.alliance)?.members.includes(dst.owner);
   let forecast: null | { pa: number; pd: number; att: number; def: number } = null;
@@ -97,18 +112,34 @@ function MoveDialog({ view, from, to, send, close }: { view: View; from: string;
     const r = combatRound({ troops: pick, mult: stageMult(me.stage) }, { troops: dst.troops, mult: (dst.owner ? stageMult(defStage) : 1) * (1 + bonus) });
     forecast = { pa: r.pa, pd: r.pd, att: sum(r.attLoss), def: sum(r.defLoss) };
   }
-  const go = async () => { if (await send({ type: 'move', from, to, troops: pick })) close(); };
+  const go = async () => { if (await send(bySea ? { type: 'sail', from, to, troops: pick, escort, trans } : { type: 'move', from, to, troops: pick })) close(); };
+  const noWay = !byLand && !bySea;
   return (
     <div className="panel">
       <h2 className="serif">{attack ? 'Angriff' : 'Verlegen'}: {MAP[from].name} → {MAP[to].name}</h2>
       {allied && <p className="warn">Das ist ein Mitglied deiner Allianz. Ein Angriff ist erlaubt, steht aber als Verrat in der Chronik.</p>}
-      {UNITS.map(u => (
-        <label key={u} className="slider">
-          <span>{UNIT_ICON[u]} {UNIT_LABEL[u]}</span>
-          <input type="range" min={0} max={src.troops![u]} value={pick[u]} onChange={e => setPick({ ...pick, [u]: Number(e.target.value) })} />
-          <b>{pick[u]} / {src.troops![u]}</b>
-        </label>
-      ))}
+      {noWay && <p className="warn">{MAP[to].name} ist von hier nicht erreichbar. Über Land geht es nur durch eigenes Gebiet{MAP[from].port && MAP[to].port ? (src.buildings.hafen ? `, übers Meer ist es zu weit (höchstens ${MAX_SEA_ROUNDS} Runden).` : `. Übers Meer braucht ${MAP[from].name} einen Hafen.`) : '.'}</p>}
+      {bySea && <>
+        <p className="fine">⛵ Übers Meer ab dem Hafen {MAP[from].name} · {rounds} {rounds === 1 ? 'Runde' : 'Runden'} auf See.{attack ? ' Landung an der Küste.' : ''}</p>
+        {!fleet.trans && <p className="warn">Im Hafen liegt kein Transporter. Bau zuerst Transportschiffe im Hafen.</p>}
+        <label className="slider"><span>⛵ Transporter</span><input type="range" min={fleet.trans ? 1 : 0} max={fleet.trans} value={trans} disabled={!fleet.trans} onChange={e => setShips(Number(e.target.value))} /><b>{trans} / {fleet.trans}</b></label>
+        <label className="slider"><span>⚔ Kriegsschiffe</span><input type="range" min={0} max={fleet.war} value={escort} disabled={!fleet.war} onChange={e => setEscort(Number(e.target.value))} /><b>{escort} / {fleet.war}</b></label>
+        {attack && dst.fleet?.war ? <p className="warn">Dort liegen {dst.fleet.war} Kriegsschiffe: Jedes versenkt einen Transporter, wenn dein Begleitschutz es nicht bindet.</p> : null}
+      </>}
+      {!noWay && <>
+        <div className="row-between"><span className="fine">Truppen {fmt(n)} / {fmt(cap)}{bySea ? ` (je Transporter ${SOLDIERS_PER_TRANSPORT})` : ''}</span><button className="link" onClick={() => setPick(fit({ ...all }, cap))}>Max</button></div>
+        <div className="cc-bar"><i style={{ width: Math.min(100, n / Math.max(1, cap) * 100) + '%' }} className={n >= cap ? 'full' : ''} /></div>
+        {UNITS.map(u => {
+          const room = Math.min(all[u], pick[u] + Math.max(0, cap - n));
+          return (
+            <label key={u} className="slider">
+              <span>{UNIT_ICON[u]} {UNIT_LABEL[u]}</span>
+              <input type="range" min={0} max={room} value={Math.min(pick[u], room)} disabled={!room} onChange={e => setPick({ ...pick, [u]: Math.min(room, Number(e.target.value)) })} />
+              <b>{pick[u]} / {room}</b>
+            </label>
+          );
+        })}
+      </>}
       {forecast && (
         <div className="forecast">
           <div>Kraft <b>{fmt(forecast.pa)}</b> gegen <b>{fmt(forecast.pd)}</b></div>
@@ -118,7 +149,7 @@ function MoveDialog({ view, from, to, send, close }: { view: View; from: string;
       )}
       {attack && !dst.troops && <p className="fine">Die Truppen dort sind unbekannt.</p>}
       <p className="fine">Fremdes Land kann man nicht durchqueren, auch nicht das von Verbündeten. Übers Meer geht es nur mit Transportern aus einem eigenen Hafen. Unterwegs kostet jeder Soldat 1 Nahrung pro Runde.</p>
-      <div className="row-end"><button className="btn-ghost-dark" onClick={close}>Abbrechen</button><button className="btn-gold" disabled={sum(pick) === 0} onClick={go}>{attack ? (view.world.mode === 'live' ? 'Sofort angreifen' : 'Angreifen') : 'Verlegen'}</button></div>
+      <div className="row-end"><button className="btn-ghost-dark" onClick={close}>Abbrechen</button><button className="btn-gold" disabled={noWay || n === 0 || (bySea && (!trans || Math.ceil(n / SOLDIERS_PER_TRANSPORT) > trans))} onClick={go}>{bySea ? (attack ? 'Landung befehlen' : 'Übersetzen') : attack ? (view.world.mode === 'live' ? 'Sofort angreifen' : 'Angreifen') : 'Verlegen'}</button></div>
     </div>
   );
 }

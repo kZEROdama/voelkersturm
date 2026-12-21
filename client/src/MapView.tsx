@@ -1,3 +1,4 @@
+import { landReach, seaReach } from './reach';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { MouseEvent as RMouseEvent, PointerEvent as RPointerEvent, WheelEvent as RWheelEvent } from 'react';
 import { geoDistance, geoGraticule10, geoInterpolate, geoOrthographic, geoPath } from 'd3-geo';
@@ -72,7 +73,7 @@ export function MapView({ view, selected, onSelect, moveFrom, sailFrom, showNumb
   const up = () => { setTimeout(() => (drag.current = null), 0); };
   const click = (id: string) => { if (drag.current?.moved) return; onSelect(id); };
 
-  const reachable = moveFrom ? new Set(MAP[moveFrom].land) : sailFrom ? new Set(Object.values(MAP).filter(m => m.port && m.id !== sailFrom).map(m => m.id)) : null;
+  const reachable = moveFrom ? new Set([...landReach(view, moveFrom), ...seaReach(view, moveFrom)]) : null;
   const boat = (fill: string, sail: string) => <g><path d="M7 0 Q3 -3.2 -6 -2.8 L-7 0 L-6 2.8 Q3 3.2 7 0 Z" fill={fill} stroke="#0f1720" strokeWidth="0.9" /><path d="M1.5 -4 L-2 -4 L-2 4 L1.5 4 Z" fill={sail} stroke="#0f1720" strokeWidth="0.6" /></g>;
   const line = (a: LL, b: LL) => path({ type: 'LineString', coordinates: [a, b] }) || '';
 
