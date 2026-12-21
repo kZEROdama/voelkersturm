@@ -151,7 +151,7 @@ export function startWorld(w: World, map: GameMap, now: number) {
   const players = Object.values(w.players);
   for (const p of players) if (!placeRealm(w, map, p, r, dist, blocked, capitals)) placeRealm(w, map, p, r, dist, new Set(ownedIds(w)), capitals);
   w.status = 'running';
-  w.islandsFixed = true; // placement already avoids islands
+  w.islandsFixed = true; w.islandShips = true; // placement already avoids islands
   w.round = 1;
   w.roundEndsAt = nextRoundEnd(w.mode, now);
   if (w.mode === 'live') { w.payoutAt = now + LIVE_PAYOUT_MS; w.payouts = 0; }
@@ -182,13 +182,20 @@ export function landmassSize(map: GameMap): Record<string, number> {
  * (worlds started before islands were avoided at the start).
  */
 export function fixIslandRealms(w: World, map: GameMap): boolean {
-  if (w.islandsFixed || w.status !== 'running') return false;
-  w.islandsFixed = true;
+  if (w.islandShips || w.status !== 'running') return false;
+  w.islandsFixed = true; w.islandShips = true;
   const mass = landmassSize(map);
   for (const p of Object.values(w.players)) {
     if (p.out) continue;
     const own = ownedBy(w, p.id);
-    if (!own.length || own.some(id => mass[id] > ISLAND_MAX) || own.some(id => w.territories[id].buildings.hafen)) continue;
+    if (!own.length || own.some(id => mass[id] > ISLAND_MAX)) continue;
+    const harbour = own.filter(id => w.territories[id].buildings.hafen).sort((a, b) => cityOrder(w, b) - cityOrder(w, a))[0];
+    if (harbour) {
+      // a harbour without transporters (none docked, none at sea) still keeps the realm stuck
+      const ships = own.reduce((s, id) => s + (w.territories[id].fleet?.trans ?? 0), 0) + w.armies.filter(a => a.owner === p.id && a.sea).length;
+      if (!ships) { const f = fleetOf(w.territories[harbour]); f.trans += 2; w.log.push({ round: w.round, kind: 'bau', text: `${p.realm} erhält zwei Transporter in ${map[harbour].name}, um die Insel verlassen zu können.`, who: [p.id], at: harbour }); }
+      continue;
+    }
     const port = own.filter(id => map[id].port).sort((a, b) => cityOrder(w, b) - cityOrder(w, a))[0];
     if (!port) continue;
     const t = w.territories[port]; t.buildings.hafen = 1; t.fleet = { trans: Math.max(2, t.fleet?.trans ?? 0), war: t.fleet?.war ?? 0, fishing: t.fleet?.fishing ?? true };

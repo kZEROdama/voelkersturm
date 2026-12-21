@@ -140,9 +140,13 @@ describe('islands at the start', () => {
     for (const t of Object.values(w.territories)) if (t.owner) { t.owner = null; t.city = 'dorf'; }
     w.territories.cyprus.owner = 'p1'; w.territories.cyprus.city = 'hauptstadt'; w.territories.cyprus.buildings = {};
     w.territories['n-cyprus'].buildings = {};
-    w.islandsFixed = false;
+    w.islandShips = false;
     expect(fixIslandRealms(w, MAP)).toBe(true);
     expect(w.territories.cyprus.buildings.hafen).toBe(1);
+    expect(w.territories.cyprus.fleet?.trans).toBe(2);
+    // a harbour without transporters gets two as well
+    w.territories.cyprus.fleet = { trans: 0, war: 0, fishing: true }; w.islandShips = false;
+    fixIslandRealms(w, MAP);
     expect(w.territories.cyprus.fleet?.trans).toBe(2);
   });
 });

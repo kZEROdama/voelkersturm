@@ -79,6 +79,8 @@ export interface World {
   harboursSeeded?: boolean;
   /** Island realms of older worlds got their harbour. */
   islandsFixed?: boolean;
+  /** Island realms with a harbour but no transporters got two. */
+  islandShips?: boolean;
   /** Strength of the computer opponents (missing: 'schwer', like before the setting existed). */
   cpuLevel?: CpuLevel;
   log: LogEntry[];
