@@ -118,7 +118,10 @@ export function Game({ id, me, onBack }: { id: number; me: Me; onBack: () => voi
             </div>
             <div className="mapbox">
               {!dropDone && w.status === 'running' && my?.capital && !my.out && Object.values(view.territories).filter(t => t.owner === my.id).length <= w.startCities + 1 && tab === 'karte' &&
-                <KingDrop capital={my.capital} realm={my.realm} color={my.color} onFocus={() => show(my.capital!)} onDone={endDrop} />}
+                <KingDrop kings={[
+                  ...view.players.filter(p => !p.out && p.id !== my.id).map(p => ({ p, cap: Object.entries(view.territories).find(([, t]) => t.owner === p.id && t.city === 'hauptstadt')?.[0] })).filter(x => x.cap).map(({ p, cap }) => ({ capital: cap!, realm: p.realm, color: p.color, me: false, cpu: p.cpu })),
+                  { capital: my.capital, realm: my.realm, color: my.color, me: true, cpu: false }
+                ]} onFocus={cid => setFocus(f => ({ id: cid, n: (f?.n ?? 0) + 1 }))} onDone={() => { endDrop(); show(my.capital!); }} />}
               <MapView view={view} selected={sel} onSelect={select} moveFrom={moveFrom} showNumbers={numbers} showTroops={troopsOn} focus={focus} onHarbour={hid => { setMoveFrom(null); setSel(hid); setHarbour(hid); }} />
               <div className="mapside">
                 <div className="mapcard">
