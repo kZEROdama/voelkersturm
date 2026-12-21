@@ -4,7 +4,7 @@ import { geoDistance, geoGraticule10, geoInterpolate, geoOrthographic, geoPath }
 import type { GeoPermissibleObjects } from 'd3-geo';
 import type { View } from './api';
 import { MAP } from '../../shared/map';
-import { RES_COLOR } from '../../shared/rules';
+import { RES_ICON } from '../../shared/rules';
 
 type Geo = { features: { id: string; geometry: GeoPermissibleObjects }[] };
 type LL = [number, number];
@@ -34,8 +34,9 @@ export function MapView({ view, selected, onSelect, moveFrom, sailFrom, showNumb
 
   const pct = zoomPct(cam.z);
   const detail = pct >= 35;                         // numbers, troops and ships from here on
-  const tk = Math.max(1, Math.min(2.3, 1 + (pct - 35) / 65 * 1.3)); // markers grow while zooming in
-  const u = 1.35 * tk;
+  // markers grow with the zoom: close in, cities and troops become really big
+  const u = Math.max(1.1, Math.min(6, 1.35 * Math.pow(cam.z / 2, 0.7)));
+  const us = Math.min(u, 3); // ships and harbours
 
   const color = Object.fromEntries(view.players.map(p => [p.id, p.color]));
   const friends = new Set(view.me ? [view.me.id, ...(view.alliances.find(a => a.id === view.me!.alliance)?.members ?? [])] : []);
@@ -124,14 +125,14 @@ export function MapView({ view, selected, onSelect, moveFrom, sailFrom, showNumb
           const own = color[tv.owner ?? ''] ?? '#9fb0c0', f = tv.fleet, fish = tv.buildings.fischerei || 0;
           const ships = f ? [...Array(Math.min(f.trans, 5)).fill('t'), ...Array(Math.min(f.war, 5)).fill('w')] : [];
           return <g key={'h' + P.id} pointerEvents="none">
-            <circle cx={P.x} cy={P.y} r={7 * u} fill="#0f1720" stroke={own} strokeWidth={1.5 * u} /><text x={P.x} y={P.y + 3.6 * u} fontSize={9.5 * u} textAnchor="middle">⚓</text>
+            <circle cx={P.x} cy={P.y} r={7 * us} fill="#0f1720" stroke={own} strokeWidth={1.5 * us} /><text x={P.x} y={P.y + 3.6 * us} fontSize={9.5 * us} textAnchor="middle">⚓</text>
             {detail && ships.map((k, i) => {
-              const a = P.ang + (i - (ships.length - 1) / 2) * 0.38, r = 17 * u;
-              return <g key={i} transform={`translate(${P.x + Math.cos(a) * r} ${P.y + Math.sin(a) * r}) scale(${1.5 * u}) rotate(${(a * 180) / Math.PI + 90})`}>{k === 'w' ? boat('#5a3f26', own) : boat('#6b4a2b', '#d9c9a3')}</g>;
+              const a = P.ang + (i - (ships.length - 1) / 2) * 0.38, r = 17 * us;
+              return <g key={i} transform={`translate(${P.x + Math.cos(a) * r} ${P.y + Math.sin(a) * r}) scale(${1.5 * us}) rotate(${(a * 180) / Math.PI + 90})`}>{k === 'w' ? boat('#5a3f26', own) : boat('#6b4a2b', '#d9c9a3')}</g>;
             })}
             {detail && f?.fishing && fish > 0 && Array.from({ length: fish }, (_, i) => {
-              const a = P.ang + (i - (fish - 1) / 2) * 0.6, r = (32 + (i % 2) * 8) * u;
-              return <g key={'f' + i} transform={`translate(${P.x + Math.cos(a) * r} ${P.y + Math.sin(a) * r}) scale(${1.2 * u})`}><g className="fishboat" style={{ animationDelay: `${i * 0.7}s` }}><path d="M5 0 Q2 -2.4 -4 -2 L-5 0 L-4 2 Q2 2.4 5 0 Z" fill="#8a6a44" stroke="#0f1720" strokeWidth="0.8" /><path d="M1 -3.6 L-2.5 0 L1 3.6 Z" fill="#f3e3bf" stroke="#0f1720" strokeWidth="0.5" /></g></g>;
+              const a = P.ang + (i - (fish - 1) / 2) * 0.6, r = (32 + (i % 2) * 8) * us;
+              return <g key={'f' + i} transform={`translate(${P.x + Math.cos(a) * r} ${P.y + Math.sin(a) * r}) scale(${1.2 * us})`}><g className="fishboat" style={{ animationDelay: `${i * 0.7}s` }}><path d="M5 0 Q2 -2.4 -4 -2 L-5 0 L-4 2 Q2 2.4 5 0 Z" fill="#8a6a44" stroke="#0f1720" strokeWidth="0.8" /><path d="M1 -3.6 L-2.5 0 L1 3.6 Z" fill="#f3e3bf" stroke="#0f1720" strokeWidth="0.5" /></g></g>;
             })}
           </g>;
         })}
@@ -141,11 +142,22 @@ export function MapView({ view, selected, onSelect, moveFrom, sailFrom, showNumb
           const tv = view.territories[m.id]; const [x, y] = xy(m.center);
           const big = m.size >= 3 || m.id === selected || tv.owner === view.me?.id;
           const showNum = showNumbers && detail && (big || pct >= 55);
+          const troops = tv.troops ? tv.troops.nah + tv.troops.fern + tv.troops.reit + tv.troops.bel : null;
+          const tlabel = troops === null ? '' : (friends.has(tv.owner ?? '') ? '' : '~') + troops.toLocaleString('de-CH');
+          const city = tv.city !== 'dorf';
           return <g key={m.id} transform={`translate(${x} ${y})`} pointerEvents="none">
-            {tv.city !== 'dorf' && <text y={-9 * u} fontSize={(tv.city === 'hauptstadt' ? 15 : 12) * u} textAnchor="middle">{tv.city === 'hauptstadt' ? '👑' : '🏰'}</text>}
-            {showNum && <g><circle r={8.6 * u} fill="#2a1d10" /><circle r={7.2 * u} fill="#f3e3bf" stroke={RES_COLOR[m.res]} strokeWidth={2.2 * u} /><text y={3 * u} fontSize={8.6 * u} textAnchor="middle" fill={tv.number === 6 || tv.number === 8 ? '#b3261e' : '#2a1d10'} fontWeight="700">{tv.number}</text></g>}
-            {detail && tv.troops && (big || pct >= 55) && <text y={18 * u} fontSize={9.5 * u} textAnchor="middle" className="maplabel">{friends.has(tv.owner ?? '') ? '' : '~'}{tv.troops.nah + tv.troops.fern + tv.troops.reit + tv.troops.bel}</text>}
-            {pct >= 62 && <text y={28 * u} fontSize={8 * u} textAnchor="middle" className="mapname">{m.name}</text>}
+            {city && <text y={(showNum ? -12 : -4) * u} fontSize={(tv.city === 'hauptstadt' ? 20 : 16) * u} textAnchor="middle">{tv.city === 'hauptstadt' ? '👑' : '🏰'}</text>}
+            {showNum && <g>
+              <circle r={8.6 * u} fill="#f3e3bf" stroke="#2a1d10" strokeWidth={1.2 * u} />
+              <text y={3 * u} fontSize={8.6 * u} textAnchor="middle" fill={tv.number === 6 || tv.number === 8 ? '#b3261e' : '#2a1d10'} fontWeight="700">{tv.number}</text>
+              <g transform={`translate(${12 * u} ${-2 * u})`}><circle r={6 * u} fill="#0f1720" stroke="#f3e3bf" strokeWidth={0.8 * u} /><text y={2.6 * u} fontSize={7 * u} textAnchor="middle">{RES_ICON[m.res]}</text></g>
+            </g>}
+            {detail && troops !== null && (big || pct >= 55) && <g transform={`translate(0 ${(showNum ? 18 : 10) * u})`}>
+              <rect x={-(tlabel.length * 3.4 + 13) * u} y={-7.5 * u} width={(tlabel.length * 6.8 + 26) * u} height={15 * u} rx={7.5 * u} fill="#f3e3bf" stroke={tv.owner ? color[tv.owner] : '#5a6878'} strokeWidth={2 * u} />
+              <text x={-(tlabel.length * 3.4 + 4) * u} y={3.6 * u} fontSize={9 * u} textAnchor="middle">⚔️</text>
+              <text x={5 * u} y={3.6 * u} fontSize={10 * u} textAnchor="middle" fill="#2a1d10" fontWeight="700">{tlabel}</text>
+            </g>}
+            {pct >= 62 && <text y={36 * u} fontSize={8 * u} textAnchor="middle" className="mapname">{m.name}</text>}
           </g>;
         })}
       </svg>
