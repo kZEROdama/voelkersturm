@@ -216,3 +216,10 @@ a.btn-brown { display: inline-flex; align-items: center; text-decoration: none; 
 .market td { white-space: nowrap; }
 .market td .fine { white-space: normal; }
 @media (max-width: 900px) { .realm.market { grid-template-columns: 1fr; } }
+.tabs .tabaction.on { color: var(--gold); border-color: var(--gold); }
+.joinrun { display: flex; flex-direction: column; gap: 10px; border-color: var(--gold); }
+.joinrun label { display: flex; flex-direction: column; gap: 4px; font-weight: 600; }
+.joinrun input { min-height: 40px; border-radius: 8px; border: 1px solid #44566a; background: #0f1720; color: var(--text); padding: 0 10px; max-width: 360px; }
+.joinrun .btn-gold { align-self: flex-start; }
+.panel.wide .invite input { min-height: 36px; border-radius: 8px; border: 1px solid #44566a; background: #0f1720; color: var(--text); padding: 0 10px; }
+.invitepanel { position: relative; } .invitepanel .closer { position: absolute; top: 12px; right: 12px; }

@@ -135,4 +135,29 @@ describe.each(stores)('api with %s store', (_name, make) => {
     expect(rb.id).toBeGreaterThan(0);
     s.close();
   });
+
+  it('joins a running world later, public by link and private only with an invitation', async () => {
+    const { s, client } = await server(make);
+    const tag = Date.now().toString(36) + 'j';
+    const a = client(), b = client(), c = client();
+    await a('POST', '/api/register', { email: `a${tag}@test.ch`, name: 'Anna', password: 'geheim12345' });
+    await b('POST', '/api/register', { email: `b${tag}@test.ch`, name: 'Beat', password: 'geheim12345' });
+    await c('POST', '/api/register', { email: `c${tag}@test.ch`, name: 'Cleo', password: 'geheim12345' });
+    const pub = (await a('POST', '/api/worlds', { mode: 'fast', realm: 'Aurelia', mission: 'land', computers: 1 })).body.id;
+    await a('POST', `/api/worlds/${pub}/start`);
+    expect((await b('GET', '/api/worlds')).body.some((w: { id: number; status: string }) => w.id === pub && w.status === 'running')).toBe(true);
+    const r = await b('POST', `/api/worlds/${pub}/join`, { realm: 'Nordwind', mission: 'land' });
+    expect(r.status).toBe(200);
+    const v = (await b('GET', `/api/worlds/${pub}`)).body;
+    expect(v.me.capital).toBeTruthy();
+    expect(v.territories[v.me.capital].owner).toBe(v.me.id);
+    const priv = (await a('POST', '/api/worlds', { mode: 'fast', realm: 'Aurelia', mission: 'land', computers: 1, isPrivate: true })).body.id;
+    await a('POST', `/api/worlds/${priv}/start`);
+    expect((await c('POST', `/api/worlds/${priv}/join`, { realm: 'Cleo', mission: 'land' })).status).toBe(403);
+    await a('POST', '/api/friends', { code: `c${tag}@test.ch` }); await c('POST', '/api/friends', { code: `a${tag}@test.ch` });
+    const cid = (await a('GET', '/api/friends')).body.friends[0].id;
+    expect((await a('POST', `/api/worlds/${priv}/invite`, { userId: cid })).status).toBe(200);
+    expect((await c('POST', `/api/worlds/${priv}/join`, { realm: 'Cleo', mission: 'land' })).status).toBe(200);
+    s.close();
+  });
 });

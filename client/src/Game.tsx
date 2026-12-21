@@ -29,6 +29,7 @@ export function Game({ id, me, onBack }: { id: number; me: Me; onBack: () => voi
   const [focus, setFocus] = useState<{ id: string; n: number } | null>(null);
   const show = (tid: string) => { setSel(tid); setTab('karte'); setFocus(f => ({ id: tid, n: (f?.n ?? 0) + 1 })); };
   const [chatOpen, setChatOpen] = useState(false);
+  const [inviteOpen, setInviteOpen] = useState(false);
   const [numbers, setNumbers] = useState(true);
   const [now, setNow] = useState(Date.now());
   const skew = useRef(0);
@@ -86,10 +87,13 @@ export function Game({ id, me, onBack }: { id: number; me: Me; onBack: () => voi
         </div>
       )}
       {w.status === 'ended' && w.winner && <div className="banner">🏆 Spielende in Runde {w.winner.round}: {w.winner.players.map(p => view.players.find(x => x.id === p)?.realm).join(', ')} {w.winner.players.length > 1 ? 'gewinnen' : 'gewinnt'} mit der Mission «{MISSIONS[w.winner.mission].title}».</div>}
+      {!my && w.status === 'running' && <JoinRunning id={id} name={w.name} round={w.round} reload={load} />}
+      {inviteOpen && my && w.status === 'running' && <div className="panel wide invitepanel"><button className="btn-ghost-dark small closer" onClick={() => setInviteOpen(false)}>Schliessen</button><InviteFriends id={id} worldName={w.name} running /></div>}
       {my?.out && <div className="banner bad">Dein Reich ist ausgeschieden ({my && view.players.find(p => p.id === my.id)?.outReason}). Du kannst weiter zuschauen.</div>}
       <nav className="tabs">
         {([['karte', 'Weltkarte'], ['reich', 'Mein Reich'], ['markt', 'Marktplatz'], ['allianz', 'Allianz & Chat'], ['chronik', 'Chronik'], ['rangliste', 'Rangliste']] as [Tab, string][]).map(([k, l]) => <button key={k} className={tab === k ? 'on' : ''} onClick={() => setTab(k)}>{l}</button>)}
         <span className="spacer" />
+        {my && w.status === 'running' && <button className={'tabaction' + (inviteOpen ? ' on' : '')} onClick={() => setInviteOpen(o => !o)}>+ Freunde einladen</button>}
         {my && w.status === 'running' && !my.out && <button className="tabaction" onClick={surrender}>⚑ Aufgeben</button>}
         {view.creator && <button className="tabaction danger" onClick={removeWorld}>Welt löschen</button>}
       </nav>
@@ -151,19 +155,13 @@ function WorldLobby({ view, id, onBack, reload }: { view: View; id: number; onBa
   const [note, setNote] = useState('');
   const [mission, setMission] = useState<MissionType>('land');
   const [cpuMission, setCpuMission] = useState<MissionType | 'zufall'>('zufall');
-  const [friends, setFriends] = useState<FriendsData | null>(null);
-  const [invited, setInvited] = useState<number[]>([]);
-  const [mailto, setMailto] = useState('');
   const leave = async (how: 'leave' | 'delete') => {
     if (!confirm(how === 'delete' ? 'Diese Welt endgültig löschen?' : 'Diese Welt verlassen?')) return;
     setError('');
     try { await api('POST', `/api/worlds/${id}/${how}`); onBack(); } catch (e) { setError((e as Error).message); }
   };
-  useEffect(() => { if (view.me) api<FriendsData>('GET', '/api/friends').then(setFriends).catch(() => {}); }, [!!view.me]);
-  const link = `${location.origin}/#/welt/${id}`;
   const call = async (url: string, body?: unknown) => { setError(''); setNote(''); try { const r = await api<{ text?: string }>('POST', url, body); if (r?.text) setNote(r.text); reload(); return true; } catch (e) { setError((e as Error).message); return false; } };
   const join = async (e: FormEvent<HTMLFormElement>) => { e.preventDefault(); const f = new FormData(e.currentTarget); await call(`/api/worlds/${id}/join`, { realm: f.get('realm'), mission }); };
-  const pals = friends?.friends.filter(f => f.status === 'freund') ?? [];
   return (
     <div className="parchment-page">
       <div className="card-light lobbyworld">
@@ -182,32 +180,7 @@ function WorldLobby({ view, id, onBack, reload }: { view: View; id: number; onBa
             <button className="btn-brown small" onClick={() => call(`/api/worlds/${id}/computer`, { mission: cpuMission })}>Computer hinzufügen</button>
           </div>
         )}
-        {view.me && (
-          <>
-            <h3>Freunde einladen</h3>
-            {friends && !pals.length && <p className="fine">Gib die E-Mail-Adresse eines Freundes ein. Hat er schon ein Konto, bekommt er die Einladung direkt im Spiel, sonst schreibst du ihm mit deinem Mailprogramm.</p>}
-            {pals.map(f => (
-              <div key={f.id} className="friend-row"><span>👤 {f.name}</span>
-                {invited.includes(f.id) ? <span className="fine">eingeladen ✓</span> : <button className="btn-brown small" onClick={async () => { if (await call(`/api/worlds/${id}/invite`, { userId: f.id })) setInvited(v => [...v, f.id]); }}>Einladen</button>}
-              </div>
-            ))}
-            <form className="recruit" onSubmit={async e => {
-              e.preventDefault(); const form = e.currentTarget; const email = String(new FormData(form).get('email') || '').trim();
-              setError(''); setNote(''); setMailto('');
-              try {
-                const r = await api<{ text?: string; noAccount?: boolean }>('POST', `/api/worlds/${id}/invite-email`, { email });
-                setNote(r.text || '');
-                if (r.noAccount) setMailto(`mailto:${encodeURIComponent(email)}?subject=${encodeURIComponent('Einladung zu Völkersturm')}&body=${encodeURIComponent(`Hallo!\n\nSpiel mit mir Völkersturm in der Welt «${view.world.name}». Leg auf ${location.origin} ein Konto an und öffne dann diesen Link:\n${link}\n\nBis gleich!`)}`);
-                else form.reset();
-              } catch (err) { setError((err as Error).message); }
-            }}>
-              <input name="email" type="email" required placeholder="E-Mail-Adresse eines Freundes" aria-label="E-Mail-Adresse eines Freundes" />
-              <button className="btn-brown small">Einladen</button>
-            </form>
-            {mailto && <p><a className="btn-brown small" href={mailto}>Einladung per E-Mail schreiben</a></p>}
-            <p className="fine">Oder schick diesen Link: <input readOnly value={link} onFocus={e => e.target.select()} /></p>
-          </>
-        )}
+        {view.me && <InviteFriends id={id} worldName={view.world.name} />}
         {!view.me && (
           <form onSubmit={join}>
             <label>Name deines Reichs<input name="realm" required minLength={3} maxLength={30} /></label>
@@ -226,5 +199,69 @@ function WorldLobby({ view, id, onBack, reload }: { view: View; id: number; onBa
         </div>
       </div>
     </div>
+  );
+}
+
+/** Invite friends by list or e-mail, before the start and while the world runs. */
+export function InviteFriends({ id, worldName, running }: { id: number; worldName: string; running?: boolean }) {
+  const [friends, setFriends] = useState<FriendsData | null>(null);
+  const [invited, setInvited] = useState<number[]>([]);
+  const [mailto, setMailto] = useState('');
+  const [note, setNote] = useState('');
+  const [error, setError] = useState('');
+  useEffect(() => { api<FriendsData>('GET', '/api/friends').then(setFriends).catch(() => {}); }, []);
+  const link = `${location.origin}/#/welt/${id}`;
+  const pals = friends?.friends.filter(f => f.status === 'freund') ?? [];
+  const call = async (url: string, body?: unknown) => { setError(''); setNote(''); try { const r = await api<{ text?: string }>('POST', url, body); if (r?.text) setNote(r.text); return true; } catch (e) { setError((e as Error).message); return false; } };
+  const view = { world: { name: worldName } };
+  return (
+    <div className="invite">
+            <h3>Freunde einladen</h3>
+      {friends && !pals.length && <p className="fine">Gib die E-Mail-Adresse eines Freundes ein. Hat er schon ein Konto, bekommt er die Einladung direkt im Spiel, sonst schreibst du ihm mit deinem Mailprogramm.</p>}
+      {pals.map(f => (
+        <div key={f.id} className="friend-row"><span>👤 {f.name}</span>
+          {invited.includes(f.id) ? <span className="fine">eingeladen ✓</span> : <button className="btn-brown small" onClick={async () => { if (await call(`/api/worlds/${id}/invite`, { userId: f.id })) setInvited(v => [...v, f.id]); }}>Einladen</button>}
+        </div>
+      ))}
+      <form className="recruit" onSubmit={async e => {
+        e.preventDefault(); const form = e.currentTarget; const email = String(new FormData(form).get('email') || '').trim();
+        setError(''); setNote(''); setMailto('');
+        try {
+          const r = await api<{ text?: string; noAccount?: boolean }>('POST', `/api/worlds/${id}/invite-email`, { email });
+          setNote(r.text || '');
+          if (r.noAccount) setMailto(`mailto:${encodeURIComponent(email)}?subject=${encodeURIComponent('Einladung zu Völkersturm')}&body=${encodeURIComponent(`Hallo!\n\nSpiel mit mir Völkersturm in der Welt «${view.world.name}». Leg auf ${location.origin} ein Konto an und öffne dann diesen Link:\n${link}\n\nBis gleich!`)}`);
+          else form.reset();
+        } catch (err) { setError((err as Error).message); }
+      }}>
+        <input name="email" type="email" required placeholder="E-Mail-Adresse eines Freundes" aria-label="E-Mail-Adresse eines Freundes" />
+        <button className="btn-brown small">Einladen</button>
+      </form>
+      {mailto && <p><a className="btn-brown small" href={mailto}>Einladung per E-Mail schreiben</a></p>}
+      <p className="fine">Oder schick diesen Link: <input readOnly value={link} onFocus={e => e.target.select()} /></p>
+      {running && <p className="fine">Die Welt läuft schon. Wer jetzt beitritt, wird zufällig auf freiem Land platziert.</p>}
+      {note && <p className="fine" role="status">{note}</p>}
+      {error && <p className="error">{error}</p>}
+    </div>
+  );
+}
+
+/** Joining a world that is already running: the realm is placed at random on free land. */
+function JoinRunning({ id, name, round, reload }: { id: number; name: string; round: number; reload: () => void }) {
+  const [mission, setMission] = useState<MissionType>('land');
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const join = async (e: FormEvent<HTMLFormElement>) => {
+    e.preventDefault(); const f = new FormData(e.currentTarget); setBusy(true); setError('');
+    try { await api('POST', `/api/worlds/${id}/join`, { realm: f.get('realm'), mission }); reload(); } catch (err) { setError((err as Error).message); } finally { setBusy(false); }
+  };
+  return (
+    <form className="panel wide joinrun" onSubmit={join}>
+      <h2 className="serif">In «{name}» einsteigen</h2>
+      <p className="fine">Die Welt läuft schon (Runde {round}). Dein Reich wird zufällig auf freiem Land platziert, weit weg von den anderen, mit Hauptstadt und Startstädten. Du startest mit der Rathausstufe des schwächsten Reichs.</p>
+      <label>Name deines Reichs <input name="realm" required minLength={3} maxLength={30} placeholder="z. B. Haus Nordwind" /></label>
+      <div className="pills">{(Object.keys(MISSIONS) as MissionType[]).map(m => <button type="button" key={m} className={mission === m ? 'on' : ''} onClick={() => setMission(m)}>{MISSIONS[m].icon} {MISSIONS[m].title}</button>)}</div>
+      {error && <p className="error" role="alert">{error}</p>}
+      <button className="btn-gold" disabled={busy}>Jetzt einsteigen</button>
+    </form>
   );
 }

@@ -58,8 +58,8 @@ export function createWorld(id: number, name: string, mode: Mode, seed: number, 
   return { id, name, mode, seed, status: 'lobby', round: 0, roundEndsAt: 0, startCities, dice: null, numbers: {}, territories, armies: [], players: {}, alliances: {}, allianceLocked: false, log: [], winner: null, nextId: 1 };
 }
 
-export function addPlayer(w: World, userId: number, realm: string, mission: MissionType): Player | string {
-  if (w.status !== 'lobby') return 'Die Welt läuft schon.';
+export function addPlayer(w: World, userId: number, realm: string, mission: MissionType, late = false): Player | string {
+  if (w.status !== 'lobby' && !late) return 'Die Welt läuft schon.';
   const ps = Object.values(w.players);
   if (ps.length >= MAX_PLAYERS) return 'Die Welt ist voll.';
   if (ps.some(p => p.userId === userId)) return 'Du spielst schon in dieser Welt.';
@@ -119,36 +119,70 @@ export function startWorld(w: World, map: GameMap, now: number) {
   const blocked = new Set<string>();
   const capitals: string[] = [];
   const players = Object.values(w.players);
-  const candidates = ids.filter(id => map[id].land.length + map[id].sea.length >= 2);
-  for (const p of players) {
-    // capital: far away from the other capitals, with some randomness
-    let best = '', bestScore = -1;
-    for (let k = 0; k < 60; k++) {
-      const c = candidates[Math.floor(r() * candidates.length)];
-      if (blocked.has(c)) continue;
-      const score = capitals.length ? Math.min(...capitals.map(t => dist[c][t] ?? 99)) + r() : 99;
-      if (score > bestScore) { best = c; bestScore = score; }
-    }
-    if (!best) best = candidates.find(c => !blocked.has(c)) || candidates[0];
-    const placed = [best];
-    // further cities nearby, preferably 2 steps away so the realm has room
-    const ring = Object.entries(dist[best]).filter(([id, d]) => d >= 1 && d <= 4 && !blocked.has(id))
-      .sort((a, b) => Math.abs(a[1] - 2) - Math.abs(b[1] - 2) || r() - 0.5).map(([id]) => id);
-    for (const id of ring) { if (placed.length >= w.startCities) break; if (!placed.includes(id)) placed.push(id); }
-    placed.forEach((id, i) => {
-      const t = w.territories[id];
-      t.owner = p.id; t.city = i === 0 ? 'hauptstadt' : 'stadt';
-      t.troops = { nah: i === 0 ? 150 : 60, fern: i === 0 ? 60 : 30, reit: i === 0 ? 20 : 0, bel: 0 };
-      t.buildings = i === 0 ? { kaserne: 1 } : {};
-    });
-    for (const id of placed) { blocked.add(id); for (const n of neighbours(map, id, true)) blocked.add(n); }
-    p.capital = best; capitals.push(best);
-  }
+  for (const p of players) if (!placeRealm(w, map, p, r, dist, blocked, capitals)) placeRealm(w, map, p, r, dist, new Set(ownedIds(w)), capitals);
   w.status = 'running';
   w.round = 1;
   w.roundEndsAt = nextRoundEnd(w.mode, now);
   w.log.push({ round: 1, kind: 'welt', text: `Die Welt «${w.name}» beginnt mit ${players.length} Reichen.` });
   runComputers(w, map);
+}
+
+/** Capital far from the given capitals plus (startCities-1) cities nearby. Returns false when there is no free spot. */
+function placeRealm(w: World, map: GameMap, p: Player, r: () => number, dist: Record<string, Record<string, number>>, blocked: Set<string>, capitals: string[]) {
+  const candidates = Object.keys(map).filter(id => map[id].land.length + map[id].sea.length >= 2 && !blocked.has(id));
+  if (!candidates.length) return false;
+  // capital: far away from the other capitals, with some randomness
+  let best = '', bestScore = -1;
+  for (let k = 0; k < 60; k++) {
+    const c = candidates[Math.floor(r() * candidates.length)];
+    const score = capitals.length ? Math.min(...capitals.map(t => dist[c][t] ?? 99)) + r() : 99;
+    if (score > bestScore) { best = c; bestScore = score; }
+  }
+  const placed = [best];
+  // further cities nearby, preferably 2 steps away so the realm has room
+  const ring = Object.entries(dist[best]).filter(([id, d]) => d >= 1 && d <= 4 && !blocked.has(id))
+    .sort((a, b) => Math.abs(a[1] - 2) - Math.abs(b[1] - 2) || r() - 0.5).map(([id]) => id);
+  for (const id of ring) { if (placed.length >= w.startCities) break; if (!placed.includes(id)) placed.push(id); }
+  placed.forEach((id, i) => {
+    const t = w.territories[id];
+    t.owner = p.id; t.city = i === 0 ? 'hauptstadt' : 'stadt'; t.ruin = false; t.taken = false; t.jobs = []; t.training = {};
+    t.troops = { nah: i === 0 ? 150 : 60, fern: i === 0 ? 60 : 30, reit: i === 0 ? 20 : 0, bel: 0 };
+    t.buildings = i === 0 ? { kaserne: 1 } : {};
+  });
+  for (const id of placed) { blocked.add(id); for (const n of neighbours(map, id, true)) blocked.add(n); }
+  p.capital = best; capitals.push(best);
+  return true;
+}
+
+/**
+ * Joining a running world: the new realm is placed at random on free land, away from everyone else,
+ * starts at the lowest Rathaus stage of the realms still in play and, once alliances are fixed, joins the smallest alliance.
+ */
+export function joinRunning(w: World, map: GameMap, userId: number, realm: string, mission: MissionType): Player | string {
+  if (w.status !== 'running') return 'Die Welt läuft nicht.';
+  const r = rand(w.seed + w.round * 7919 + w.nextId * 104729);
+  const dist = bfsAll(map);
+  const blocked = new Set<string>();
+  const capitals: string[] = [];
+  for (const [id, t] of Object.entries(w.territories)) {
+    if (t.owner) { blocked.add(id); capitals.push(id); for (const n of neighbours(map, id, true)) blocked.add(n); }
+    if (t.ruin) blocked.add(id);
+  }
+  for (const a of w.armies) { blocked.add(a.at); for (const id of a.path) blocked.add(id); }
+  const active = Object.values(w.players).filter(q => !q.out);
+  const p = addPlayer(w, userId, realm, mission, true);
+  if (typeof p === 'string') return p;
+  if (!placeRealm(w, map, p, r, dist, blocked, capitals)) { delete w.players[p.id]; return 'Auf dieser Welt ist kein freies Land mehr. Beitreten geht nicht mehr.'; }
+  p.stage = active.length ? Math.min(...active.map(q => q.stage)) : 1;
+  w.log.push({ round: w.round, kind: 'welt', text: `${p.realm} stösst in Runde ${w.round} zur Welt dazu.` });
+  if (w.allianceLocked) {
+    const open = Object.values(w.alliances).filter(a => a.members.length < MAX_ALLIANCE).sort((x, y) => x.members.length - y.members.length);
+    let a = open[0];
+    if (!a) { a = { id: 'al' + w.nextId++, name: 'Bund von ' + p.realm, members: [], invites: [] }; w.alliances[a.id] = a; }
+    a.members.push(p.id); p.alliance = a.id;
+    w.log.push({ round: w.round, kind: 'allianz', text: `${p.realm} kommt automatisch in die Allianz ${a.name}.`, who: [p.id] });
+  }
+  return p;
 }
 
 function bfsAll(map: GameMap): Record<string, Record<string, number>> {
@@ -162,6 +196,7 @@ function bfsAll(map: GameMap): Record<string, Record<string, number>> {
 }
 
 // ---------- queries ----------
+const ownedIds = (w: World) => Object.keys(w.territories).filter(id => w.territories[id].owner);
 export const ownedBy = (w: World, pid: string) => Object.entries(w.territories).filter(([, t]) => t.owner === pid).map(([id]) => id);
 export const citiesOf = (w: World, pid: string) => ownedBy(w, pid).filter(id => w.territories[id].city !== 'dorf');
 export const allies = (w: World, pid: string): string[] => {

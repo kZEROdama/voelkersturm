@@ -56,7 +56,7 @@ export class MemoryStore implements Store {
   async listWorlds(userId: number) {
     const mine = new Set(this.members.filter(m => m.userId === userId).map(m => m.worldId));
     const out: WorldRow[] = [];
-    for (const id of this.worlds.keys()) { const r = (await this.loadWorld(id))!; if (mine.has(id) || (r.status === 'lobby' && !r.isPrivate)) out.push(r); }
+    for (const id of this.worlds.keys()) { const r = (await this.loadWorld(id))!; if (mine.has(id) || (r.status !== 'ended' && !r.isPrivate)) out.push(r); }
     return out;
   }
   async runningWorldIds() { return [...this.worlds.entries()].filter(([, r]) => JSON.parse(r.json).status === 'running').map(([id]) => id); }
@@ -130,7 +130,7 @@ export class MysqlStore implements Store {
   }
   async saveWorld(w: World) { await this.pool.execute('UPDATE worlds SET status = ?, players = ?, round = ?, data = ?, updated = ? WHERE id = ?', [w.status, memberCount(w), w.round, JSON.stringify(w), Date.now(), w.id]); }
   async listWorlds(userId: number) {
-    const [rows] = await this.pool.execute<mysql.RowDataPacket[]>(`SELECT w.id FROM worlds w LEFT JOIN world_members m ON m.world_id = w.id AND m.user_id = ? WHERE m.user_id IS NOT NULL OR (w.status = 'lobby' AND w.is_private = 0) ORDER BY w.id DESC LIMIT 50`, [userId]);
+    const [rows] = await this.pool.execute<mysql.RowDataPacket[]>(`SELECT w.id FROM worlds w LEFT JOIN world_members m ON m.world_id = w.id AND m.user_id = ? WHERE m.user_id IS NOT NULL OR (w.status IN ('lobby', 'running') AND w.is_private = 0) ORDER BY w.id DESC LIMIT 50`, [userId]);
     const out: WorldRow[] = [];
     for (const r of rows) { const w = await this.loadWorld(r.id); if (w) out.push(w); }
     return out;

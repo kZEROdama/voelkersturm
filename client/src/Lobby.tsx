@@ -31,7 +31,7 @@ export function Lobby({ me, onOpen, onLogout }: { me: Me; onOpen: (id: number) =
   const [mode, setMode] = useState<Mode>('normal');
   const [mission, setMission] = useState<MissionType>('land');
   const [cities, setCities] = useState(3);
-  const [joining, setJoining] = useState<{ id: number; name: string } | null>(null);
+  const [joining, setJoining] = useState<{ id: number; name: string; status?: string } | null>(null);
   const [computers, setComputers] = useState(0);
   const [friends, setFriends] = useState<FriendsData | null>(null);
   const [busy, setBusy] = useState(false);
@@ -61,7 +61,7 @@ export function Lobby({ me, onOpen, onLogout }: { me: Me; onOpen: (id: number) =
     try { await api('POST', `/api/worlds/${w.id}/${how}`); load(); } catch (e) { setError((e as Error).message); }
   }
   const mine = worlds?.filter(w => w.me) ?? [];
-  const open = worlds?.filter(w => !w.me && w.status === 'lobby') ?? [];
+  const open = worlds?.filter(w => !w.me && w.status !== 'ended' && w.players.length < 10) ?? [];
   return (
     <div className="parchment-page">
       <Hero small />
@@ -95,8 +95,8 @@ export function Lobby({ me, onOpen, onLogout }: { me: Me; onOpen: (id: number) =
             {open.map(w => (
               <div key={w.id} className="world-item">
                 <div className="row-between"><b>{w.name}</b><span className="fine">{MODE[w.mode].label}</span></div>
-                <div className="fine">{w.players.length} von 10 · {w.players.join(', ')}</div>
-                <button className="btn-brown small" onClick={() => setJoining(w)}>Beitreten</button>
+                <div className="fine">{w.status === 'running' ? `läuft · Runde ${w.round} · ` : ''}{w.players.length} von 10 · {w.players.join(', ')}</div>
+                <button className="btn-brown small" onClick={() => setJoining(w)}>{w.status === 'running' ? 'Einsteigen' : 'Beitreten'}</button>
               </div>
             ))}
           </section>
@@ -105,6 +105,7 @@ export function Lobby({ me, onOpen, onLogout }: { me: Me; onOpen: (id: number) =
           {joining ? (
             <form onSubmit={join}>
               <h2 className="serif">«{joining.name}» beitreten</h2>
+              {joining.status === 'running' && <p className="banner small">Diese Welt läuft schon. Dein Reich wird zufällig auf freiem Land platziert, weit weg von den anderen.</p>}
               <label>Name deines Reichs<input name="realm" required minLength={3} maxLength={30} placeholder="z. B. Haus Nordwind" /></label>
               <h3>Deine Mission</h3>
               <p className="fine">Wer seine Mission zuerst erfüllt, gewinnt. Sie ist geheim und lässt sich nach dem Start nicht mehr wechseln.</p>

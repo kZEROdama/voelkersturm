@@ -5,7 +5,7 @@ import { randomBytes, randomInt } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { MAP } from '../shared/map';
-import { addComputer, addPlayer, allianceAction, applyOrder, cancelArmy, createWorld, leaveWorld, removeComputer, startWorld, tick } from '../shared/engine';
+import { addComputer, addPlayer, joinRunning, allianceAction, applyOrder, cancelArmy, createWorld, leaveWorld, removeComputer, startWorld, tick } from '../shared/engine';
 import { viewFor } from '../shared/view';
 import { marketAction } from '../shared/market';
 import { MISSIONS, MODE, RETREAT_OPTIONS } from '../shared/rules';
@@ -142,7 +142,11 @@ export function createApp(store: Store, opts: { secureCookies?: boolean; cronKey
     const u = await needUser(req); const id = worldId(req);
     return withWorld(id, async () => {
       const row = await store.loadWorld(id); if (!row) throw new HttpError(404, 'Diese Welt gibt es nicht.');
-      const p = addPlayer(row.data, u.id, cleanRealm(req.body?.realm), cleanMission(req.body?.mission));
+      if (row.data.status === 'ended') throw bad('Diese Welt ist schon zu Ende.');
+      if (row.isPrivate && row.data.status === 'running' && !(await store.isInvited(id, u.id))) throw new HttpError(403, 'Diese Welt ist privat. Du brauchst eine Einladung.');
+      if (row.data.status === 'running') tick(row.data, MAP, Date.now());
+      const realm = cleanRealm(req.body?.realm), mission = cleanMission(req.body?.mission);
+      const p = row.data.status === 'running' ? joinRunning(row.data, MAP, u.id, realm, mission) : addPlayer(row.data, u.id, realm, mission);
       if (typeof p === 'string') throw bad(p);
       await store.saveWorld(row.data); await store.addMember(id, u.id, p.id); await store.dropInvite(id, u.id);
       return { id };
@@ -165,7 +169,7 @@ export function createApp(store: Store, opts: { secureCookies?: boolean; cronKey
     return withWorld(id, async () => {
       const row = await loadTicked(id);
       const p = playerOf(row.data, u.id);
-      if (!p && row.isPrivate && row.data.status !== 'lobby') throw new HttpError(403, 'Diese Welt ist privat.');
+      if (!p && row.isPrivate && row.data.status !== 'lobby' && !(await store.isInvited(id, u.id))) throw new HttpError(403, 'Diese Welt ist privat.');
       if (p && Date.now() - p.lastSeen > 60_000) { p.lastSeen = Date.now(); if (p.auto) p.auto = false; await store.saveWorld(row.data); }
       return { ...viewFor(row.data, MAP, p?.id ?? null), creator: row.creator === u.id, serverTime: Date.now() };
     });
@@ -232,7 +236,7 @@ export function createApp(store: Store, opts: { secureCookies?: boolean; cronKey
     const u = await needUser(req); const id = worldId(req);
     const row = await store.loadWorld(id); if (!row) throw new HttpError(404, 'Diese Welt gibt es nicht.');
     if (!playerOf(row.data, u.id)) throw new HttpError(403, 'Du spielst in dieser Welt nicht mit.');
-    if (row.data.status !== 'lobby') throw bad('Die Welt läuft schon.');
+    if (row.data.status === 'ended') throw bad('Diese Welt ist schon zu Ende.');
     const to = Number(req.body?.userId);
     const f = (await store.friends(u.id)).find(x => x.id === to && x.status === 'freund');
     if (!f) throw bad('Einladen kannst du nur Freunde.');
@@ -247,7 +251,7 @@ export function createApp(store: Store, opts: { secureCookies?: boolean; cronKey
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw bad('Bitte eine gültige E-Mail-Adresse angeben.');
     const row = await store.loadWorld(id); if (!row) throw new HttpError(404, 'Diese Welt gibt es nicht.');
     if (!playerOf(row.data, u.id)) throw new HttpError(403, 'Du spielst in dieser Welt nicht mit.');
-    if (row.data.status !== 'lobby') throw bad('Die Welt läuft schon.');
+    if (row.data.status === 'ended') throw bad('Diese Welt ist schon zu Ende.');
     const other = await store.userByEmail(email);
     if (!other) return { ok: true, noAccount: true, text: 'Zu dieser E-Mail gibt es noch kein Konto. Schick die Einladung mit deinem Mailprogramm.' };
     if (other.id === u.id) throw bad('Das bist du selbst.');
