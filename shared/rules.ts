@@ -21,6 +21,9 @@ export const COUNTER_BONUS = 1.5;
 export const STAGE_POWER = 0.15;
 /** Territories per round. The slowest unit in an army sets the pace. */
 export const SPEED: Record<Unit, number> = { nah: 2, fern: 2, reit: 3, bel: 1 };
+/** Live worlds march in real time: one territory takes 60 s divided by the speed, a combat round 15 s. */
+export const LIVE_STEP_MS = 60_000;
+export const LIVE_BATTLE_MS = 15_000;
 export const LOSS_FACTOR = 0.3;
 export const MAX_BATTLE_ROUNDS = 3;
 export const SIEGE_BREAK = 5; // from 5 siege engines walls and fortress do not count

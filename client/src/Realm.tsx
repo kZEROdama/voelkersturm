@@ -36,7 +36,7 @@ export function Realm({ view, send, post, onShow }: { view: View; send: (o: Orde
         {view.voyages.map((v, i) => <div key={i} className="fine">⛵ {v.trans} Transporter{v.war ? `, ${v.war} Kriegsschiffe` : ''} segeln leer zurück nach {MAP[v.port].name}, noch {v.left} {v.left === 1 ? 'Runde' : 'Runden'}</div>)}
         {myArmies.map(a => (
           <div key={a.id} className="armyrow">
-            <span>{a.sea ? '⛵' : a.attack ? '⚔' : '➜'} {fmt(a.size ?? 0)} Soldaten · {MAP[a.from].name} → {MAP[a.target].name}{a.sea ? ` · auf See, noch ${a.sea.left} ${a.sea.left === 1 ? 'Runde' : 'Runden'}${a.attack ? ' bis zur Landung' : ''}` : a.battleRounds ? ` · Kampfrunde ${a.battleRounds} von 3` : ` · jetzt in ${MAP[a.at].name}`}</span>
+            <span>{a.sea ? '⛵' : a.attack ? '⚔' : '➜'} {fmt(a.size ?? 0)} Soldaten · {MAP[a.from].name} → {MAP[a.target].name}{a.sea ? ` · auf See, noch ${a.sea.left} ${a.sea.left === 1 ? 'Runde' : 'Runden'}${a.attack ? ' bis zur Landung' : ''}` : a.battleRounds ? ` · Kampfrunde ${a.battleRounds} von 3` : ` · jetzt in ${MAP[a.at].name}`}{a.eta && !a.battleRounds ? ` · Ankunft in ${Math.max(0, Math.ceil((a.eta - Date.now()) / 1000))} s` : ''}</span>
             <button className="btn-ghost-dark" onClick={() => post('cancel', { army: a.id })}>{a.at === a.from && !a.battleRounds ? 'Zurücknehmen' : 'Umkehren'}</button>
           </div>
         ))}

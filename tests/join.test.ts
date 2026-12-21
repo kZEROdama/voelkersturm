@@ -82,7 +82,7 @@ describe('resources per territory (mockup)', () => {
 
 describe('live worlds', () => {
   it('fights an attack at once and pays resources every minute', async () => {
-    const { applyOrder, incomeOf, noTroops, tick } = await import('../shared/engine');
+    const { applyOrder, incomeOf, liveMarch, noTroops, tick } = await import('../shared/engine');
     const w = createWorld(4, 'Live', 'live', 21, 1, MAP);
     addPlayer(w, 1, 'Aurelia', 'land'); addPlayer(w, 2, 'Nordwind', 'land');
     startWorld(w, MAP, T0);
@@ -91,13 +91,21 @@ describe('live worlds', () => {
     const own = (id: string, pid: string, nah: number) => { const t = w.territories[id]; t.owner = pid; t.city = 'stadt'; t.troops = { ...noTroops(), nah }; };
     own('france', 'p1', 500); own('spain', 'p2', 20); own('germany', 'p1', 10);
     w.players.p1.capital = 'france'; w.players.p2.capital = 'spain';
-    const r = applyOrder(w, MAP, 'p1', { type: 'move', from: 'france', to: 'spain', troops: { nah: 400 } });
+    const r = applyOrder(w, MAP, 'p1', { type: 'move', from: 'france', to: 'spain', troops: { ...noTroops(), nah: 400 } });
     expect(r.ok).toBe(true);
-    expect(w.territories.spain.owner).toBe('p1');            // conquered right away, no marching round
+    expect(r.ok && r.text).toMatch(/Ankunft in 30 s/);
+    const army = w.armies[0];
+    army.nextAt = T0 + 30_000;                                 // starts at once, but the way takes time
+    liveMarch(w, MAP, T0 + 10_000);
+    expect(w.territories.spain.owner).toBe('p2');               // still on the way: Spain can still react
+    liveMarch(w, MAP, T0 + 30_000);
+    expect(w.territories.spain.owner).toBe('p1');               // arrived and won
     expect(w.armies).toHaveLength(0);
-    const m = applyOrder(w, MAP, 'p1', { type: 'move', from: 'france', to: 'germany', troops: { nah: 50 } });
+    const m = applyOrder(w, MAP, 'p1', { type: 'move', from: 'france', to: 'germany', troops: { ...noTroops(), nah: 50 } });
     expect(m.ok).toBe(true);
-    expect(w.territories.germany.troops.nah).toBe(60);         // arrived at once
+    w.armies[0].nextAt = T0 + 40_000;
+    liveMarch(w, MAP, T0 + 40_000);
+    expect(w.territories.germany.troops.nah).toBe(60);
     const inc = incomeOf(w, MAP, 'p1');
     expect(inc.getreide).toBeGreaterThan(0);
     const before = w.players.p1.stock.getreide;

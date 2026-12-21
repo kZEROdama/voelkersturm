@@ -5,7 +5,7 @@ import {
   RES, SIEGE_BREAK, SPEED, STAGE_POWER, START_STOCK, STORAGE_CAP, STRONG_VS, TERRAIN_BONUS, TIMEZONE, TRAIN_PER_ROUND, UNITS, UNIT_COST, UNIT_LABEL,
   WALL_BONUS, generals, stageCost, CITY_LABEL, ROMAN, STAGE_NAMES, MISSIONS,
   SHIPS, BERTHS_PER_LEVEL, SOLDIERS_PER_TRANSPORT, FISH_FOOD, SEA_FACTOR, MAX_SEA_ROUNDS, shipKm, CART_SIZE, CART_MAX_ROUND, CART_BONUS, CART_ROUNDS, RES_LABEL,
-  RES_BUILDING, WERK_BONUS, MINE_PERK, PERK_DISCOUNT
+  RES_BUILDING, WERK_BONUS, MINE_PERK, PERK_DISCOUNT, LIVE_STEP_MS, LIVE_BATTLE_MS
 } from './rules';
 import type { Building, MissionType, Mode, Perk, Res, Ship, Stock, Troops, Unit } from './rules';
 import type { Alliance, Army, Fleet, LogEntry, MapTerritory, Order, Player, Territory, World } from './types';
@@ -374,10 +374,9 @@ export function applyOrder(w: World, map: GameMap, pid: string, o: Order): Resul
     const a: Army = { id: 'a' + w.nextId++, owner: pid, troops, path, from: o.from, at: o.from, attack, battleRounds: 0, size0: n, created: w.round };
     w.armies.push(a);
     if (w.mode === 'live') {
-      const before = w.log.length;
-      marchNow(w, map, a);
-      const news = w.log.slice(before).map(e => e.text).filter(x => !x.startsWith('Kampf um'));
-      return { ok: true, text: attack ? (news.join(' ') || `Angriff auf ${map[o.to].name} ausgeführt.`) : `${fmt(n)} Soldaten sind in ${map[o.to].name} angekommen.` };
+      a.nextAt = Date.now() + liveStepMs(troops);
+      const secs = Math.round(path.length * liveStepMs(troops) / 1000);
+      return { ok: true, text: `${fmt(n)} Soldaten ziehen ${attack ? 'zum Angriff auf' : 'nach'} ${map[o.to].name}, Ankunft in ${secs >= 60 ? `${Math.floor(secs / 60)} Min. ${secs % 60} s` : `${secs} s`}.` };
     }
     const rounds = Math.ceil(path.length / armySpeed(troops));
     return { ok: true, text: `${fmt(n)} Soldaten ziehen ${attack ? 'zum Angriff auf' : 'nach'} ${map[o.to].name}, ${rounds === 1 ? 'Ankunft nächste Runde' : `Ankunft in ${rounds} Runden`}.` };
@@ -410,21 +409,47 @@ function battleStep(w: World, map: GameMap, a: Army, log: (e: Omit<LogEntry, 'ro
   return 'fighting';
 }
 
-/** Live worlds: the army marches and fights at once, until the territory falls, the attack fails or it turns back. */
-function marchNow(w: World, map: GameMap, a: Army) {
+export const liveStepMs = (t: Troops) => LIVE_STEP_MS / armySpeed(t);
+/** When a live army reaches its target (estimate, without fights on the way). */
+export const liveEta = (a: Army) => (a.nextAt ?? 0) + Math.max(0, a.path.length - 1) * liveStepMs(a.troops);
+
+/** Live worlds: armies march in real time, one territory after the other; at the target they fight a round every 15 s. */
+export function liveMarch(w: World, map: GameMap, now: number): number {
+  let moved = 0;
   const log = (e: Omit<LogEntry, 'round'>) => w.log.push({ round: w.round, ...e });
-  while (a.path.length) {
-    const next = a.path[0], nt = w.territories[next];
-    if (!friendly(w, a.owner, nt.owner) || (a.path.length === 1 && a.attack)) { a.at = next; break; }
-    a.at = next; a.path.shift();
+  for (const a of [...w.armies]) {
+    if (a.sea) continue;
+    a.nextAt ??= now;
+    let guard = 0;
+    while (w.armies.includes(a) && a.nextAt <= now && guard++ < 50) {
+      moved++;
+      const here = w.territories[a.at];
+      if (a.battleRounds > 0 || (a.at !== a.from && !friendly(w, a.owner, here.owner))) {
+        const r = battleStep(w, map, a, log);
+        a.nextAt += r === 'fighting' ? LIVE_BATTLE_MS : liveStepMs(a.troops);
+        continue;
+      }
+      if (!a.path.length) { // arrived on own land
+        if (here.owner === a.owner) { for (const u of UNITS) here.troops[u] += a.troops[u]; w.armies.splice(w.armies.indexOf(a), 1); }
+        else { a.path = []; a.attack = true; a.battleRounds = 0; battleStep(w, map, a, log); a.nextAt += LIVE_BATTLE_MS; }
+        continue;
+      }
+      const next = a.path[0], nt = w.territories[next];
+      if (!friendly(w, a.owner, nt.owner) && a.path.length > 1) { a.path = [a.from]; a.attack = false; a.nextAt += liveStepMs(a.troops); continue; } // route blocked: turn back
+      a.at = next; a.path.shift();
+      if (!friendly(w, a.owner, nt.owner) || (!a.path.length && a.attack && nt.owner !== a.owner)) {
+        const r = battleStep(w, map, a, log);
+        a.nextAt += r === 'fighting' ? LIVE_BATTLE_MS : liveStepMs(a.troops);
+        continue;
+      }
+      a.nextAt += liveStepMs(a.troops);
+      if (!a.path.length) { // arrived
+        const t = w.territories[a.at];
+        if (t.owner === a.owner) { for (const u of UNITS) t.troops[u] += a.troops[u]; w.armies.splice(w.armies.indexOf(a), 1); }
+      }
+    }
   }
-  const home = () => { const t = w.territories[a.at]; if (w.armies.includes(a) && t.owner === a.owner) { for (const u of UNITS) t.troops[u] += a.troops[u]; w.armies.splice(w.armies.indexOf(a), 1); } };
-  if (!a.path.length) return home();
-  for (let i = 0; i < MAX_BATTLE_ROUNDS + 1 && w.armies.includes(a); i++) {
-    const r = battleStep(w, map, a, log);
-    if (r === 'retreat') { a.path = []; return home(); }
-    if (r === 'done') return;
-  }
+  return moved;
 }
 
 export function cancelArmy(w: World, pid: string, armyId: string): Result {
@@ -570,6 +595,7 @@ export function resolveRound(w: World, map: GameMap, now: number) {
   // 3. movement
   const fights: Army[] = [];
   for (const a of w.armies) {
+    if (w.mode === 'live' && !a.sea) continue; // marches in real time (liveMarch)
     if (a.battleRounds > 0) { fights.push(a); continue; } // still fighting at its position
     if (a.sea) {
       if (--a.sea.left > 0) continue; // still at sea, cannot fight
@@ -593,6 +619,7 @@ export function resolveRound(w: World, map: GameMap, now: number) {
   }
   // arrivals on own land
   for (const a of [...w.armies]) {
+    if (w.mode === 'live' && !a.sea) continue;
     if (a.path.length === 0 && !fights.includes(a)) {
       const t = w.territories[a.at];
       if (t.owner === a.owner) { for (const u of UNITS) t.troops[u] += a.troops[u]; }
@@ -768,6 +795,8 @@ function ownedContinents(w: World, map: GameMap, owners: string[]) {
 /** Resolve every round that is due. Returns how many rounds were resolved. */
 export function tick(w: World, map: GameMap, now: number): number {
   let n = 0;
+  let marched = 0;
+  if (w.mode === 'live' && w.status === 'running' && w.armies.length) marched += liveMarch(w, map, Math.min(now, w.roundEndsAt));
   while (w.status === 'running' && n < 50) {
     const active = Object.values(w.players).filter(p => !p.out);
     // "all ready" only counts when at least one person plays; computers alone wait for the clock
@@ -776,8 +805,9 @@ export function tick(w: World, map: GameMap, now: number): number {
     if (now < w.roundEndsAt && !allReady) break;
     resolveRound(w, map, now);
     n++;
+    if (w.mode === 'live' && w.status === 'running' && w.armies.length) marched += liveMarch(w, map, Math.min(now, w.roundEndsAt));
   }
-  return n;
+  return n + marched; // > 0: the world changed and must be saved
 }
 
 // ---------- alliances ----------

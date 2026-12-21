@@ -1,5 +1,5 @@
 // What one player is allowed to see of a world (fog of war).
-import { citiesOf, generalsFree, incomeOf, missionProgress, ownedBy, total, trainLimit, capacity } from './engine';
+import { citiesOf, generalsFree, incomeOf, liveEta, missionProgress, ownedBy, total, trainLimit, capacity } from './engine';
 import type { GameMap } from './engine';
 import { MODE, generals } from './rules';
 import type { Building, CityKind, MissionType, Mode, Stock, Troops } from './rules';
@@ -13,7 +13,7 @@ export interface TerritoryView {
   troops: Troops | null; buildings: Partial<Record<Building, number>>; jobs: Job[]; training: Partial<Troops>;
   capacity: number; trainLimit: number; taken: boolean; fleet: Fleet | null;
 }
-export interface ArmyView { id: string; owner: string; troops: Troops | null; size: number | null; from: string; at: string; target: string; path: string[]; attack: boolean; battleRounds: number; own: boolean; sea: { port: string; trans: number; war: number; left: number; total: number } | null }
+export interface ArmyView { id: string; owner: string; troops: Troops | null; size: number | null; from: string; at: string; target: string; path: string[]; attack: boolean; battleRounds: number; own: boolean; sea: { port: string; trans: number; war: number; left: number; total: number } | null; eta: number | null }
 export interface PlayerView { id: string; realm: string; color: string; alliance: string | null; territories: number; cities: number; stage: number; out: boolean; outReason?: string; ready: boolean; auto: boolean; cpu: boolean; mission: MissionType | null }
 export interface WorldView {
   world: { id: number; name: string; mode: Mode; status: World['status']; round: number; roundEndsAt: number; dice: [number, number] | null; allianceLocked: boolean; lockRound: number; startCities: number; winner: World['winner']; totalTerritories: number };
@@ -48,7 +48,7 @@ export function viewFor(w: World, map: GameMap, pid: string | null): WorldView {
   }
   const armies: ArmyView[] = w.armies.filter(a => friends.has(a.owner) || seen.has(a.at)).map(a => {
     const known = friends.has(a.owner);
-    return { id: a.id, owner: a.owner, troops: known ? a.troops : null, size: known || seen.has(a.at) ? total(a.troops) : null, from: a.from, at: a.at, target: a.path[a.path.length - 1] ?? a.at, path: known ? a.path : [], attack: a.attack, battleRounds: a.battleRounds, own: a.owner === pid, sea: a.sea ? (known ? a.sea : { ...a.sea, port: a.sea.port, trans: 0, war: 0 }) : null };
+    return { id: a.id, owner: a.owner, troops: known ? a.troops : null, size: known || seen.has(a.at) ? total(a.troops) : null, from: a.from, at: a.at, target: a.path[a.path.length - 1] ?? a.at, path: known ? a.path : [], attack: a.attack, battleRounds: a.battleRounds, own: a.owner === pid, sea: a.sea ? (known ? a.sea : { ...a.sea, port: a.sea.port, trans: 0, war: 0 }) : null, eta: w.mode === 'live' && !a.sea && a.nextAt ? (a.battleRounds > 0 ? a.nextAt : liveEta(a)) : null };
   });
   const log = w.log.filter(e => ended || e.kind === 'welt' || e.kind === 'mission' || (e.kind === 'allianz' && !e.who) || e.who?.some(x => friends.has(x)) || (e.at && seen.has(e.at))).slice(-80);
   const mp = me ? missionProgress(w, map, me.id) : null;

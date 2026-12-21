@@ -117,7 +117,7 @@ export function MapView({ view, selected, onSelect, moveFrom, sailFrom, showNumb
           const A = MAP[a.at].center, B = MAP[a.target].center, mid = geoInterpolate(A, B)(0.5) as LL;
           const [mx, my] = xy(mid);
           return <g key={a.id} pointerEvents="none"><path d={line(A, B)} fill="none" stroke={color[a.owner]} strokeWidth={3} strokeDasharray="8 5" markerEnd="url(#arrow)" />
-            {onFront(mid) && <text x={mx} y={my - 6 * u} fontSize={11 * u} textAnchor="middle" className="maplabel">{a.size ?? '?'}{a.attack ? ' ⚔' : ''}</text>}</g>;
+            {onFront(mid) && <text x={mx} y={my - 6 * u} fontSize={11 * u} textAnchor="middle" className="maplabel">{a.size ?? '?'}{a.attack ? ' ⚔' : ''}{a.eta ? ` · ${a.battleRounds > 0 ? 'Kampf ' : ''}${Math.max(0, Math.ceil((a.eta - Date.now()) / 1000))} s` : ''}</text>}</g>;
         })}
 
         {ports.map(P => {

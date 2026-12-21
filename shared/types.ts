@@ -27,6 +27,7 @@ export interface Army {
   attack: boolean;             // target is not own territory
   battleRounds: number;        // combat rounds fought at the current position
   size0: number;               // soldiers when the battle started (for the retreat limit)
+  nextAt?: number;             // live worlds: time of the next step or combat round
   created: number;             // round the order was given (can be cancelled in that round)
   sea?: { port: string; trans: number; war: number; left: number; total: number }; // on board transport ships
 }
