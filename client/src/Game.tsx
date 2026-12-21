@@ -6,6 +6,7 @@ import { MapView } from './MapView';
 import { TerritoryPanel } from './TerritoryPanel';
 import { Realm } from './Realm';
 import { Market } from './Market';
+import { CityStrip } from './CityStrip';
 import { AllianceChat, Chat } from './AllianceChat';
 import { SailDialog } from './Harbour';
 import { MAP } from '../../shared/map';
@@ -124,6 +125,7 @@ export function Game({ id, me, onBack }: { id: number; me: Me; onBack: () => voi
                 </div>}
               </div>
             </div>
+            <CityStrip view={view} selected={sel} onShow={show} />
           </div>
           <aside>{sailFrom ? <SailDialog key={sailFrom} view={view} from={sailFrom} send={send} close={stopSail} target={sailTo} onTarget={setSailTo} />
             : sel ? <TerritoryPanel key={sel + (moveFrom ?? '')} view={view} id={sel} send={send} moveFrom={moveFrom} setMoveFrom={f => { setMoveFrom(f); }} onSail={f => { setMoveFrom(null); setSailFrom(f); setSailTo(null); }} /> : <div className="panel"><p className="fine">Klicke ein Gebiet auf der Karte an.</p>{my?.capital && <button className="btn-gold" onClick={() => show(my.capital!)}>Zu meiner Hauptstadt</button>}</div>}</aside>
