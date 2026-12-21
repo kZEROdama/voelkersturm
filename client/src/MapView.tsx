@@ -90,6 +90,7 @@ export function MapView({ view, selected, onSelect, moveFrom, sailFrom, showNumb
           <radialGradient id="ocean" cx="42%" cy="38%" r="70%"><stop offset="0" stopColor="#2a5d86" /><stop offset="0.65" stopColor="#1b4466" /><stop offset="1" stopColor="#10293f" /></radialGradient>
           <radialGradient id="shade" cx="40%" cy="35%" r="68%"><stop offset="0.55" stopColor="#000" stopOpacity="0" /><stop offset="1" stopColor="#000" stopOpacity="0.35" /></radialGradient>
           <marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="4" markerHeight="4" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#f3d48a" /></marker>
+          {view.players.map(p => <marker key={p.id} id={'arrow-' + p.id} viewBox="0 0 10 10" refX="7" refY="5" markerWidth="3.2" markerHeight="3.2" orient="auto"><path d="M0 0 L10 5 L0 10 z" fill={p.color} stroke="#0f1720" strokeWidth="1" /></marker>)}
         </defs>
         <rect width={W} height={H} fill="#0a1118" />
         <path d={path({ type: 'Sphere' }) || ''} fill="url(#ocean)" />
@@ -103,22 +104,6 @@ export function MapView({ view, selected, onSelect, moveFrom, sailFrom, showNumb
         })}
         <path d={path({ type: 'Sphere' }) || ''} fill="url(#shade)" pointerEvents="none" />
 
-        {view.armies.map(a => {
-          if (a.sea && MAP[a.sea.port]?.port && MAP[a.target]?.port) {
-            const A = MAP[a.sea.port].port!, B = MAP[a.target].port!, k = 1 - a.sea.left / Math.max(1, a.sea.total);
-            const at = geoInterpolate(A, B)(k) as LL, ahead = geoInterpolate(A, B)(Math.min(1, k + 0.02)) as LL;
-            const [bx, by] = xy(at), [nx, ny] = xy(ahead), show = onFront(at);
-            return <g key={a.id} pointerEvents="none">
-              <path d={line(A, B)} fill="none" stroke={color[a.owner]} strokeWidth={2} strokeDasharray="7 5" opacity={0.95} />
-              {show && <g transform={`translate(${bx} ${by}) rotate(${Math.atan2(ny - by, nx - bx) * 180 / Math.PI}) scale(${1.6 * u})`}>{boat('#6b4a2b', color[a.owner])}</g>}
-              {show && <text x={bx} y={by - 14 * u} fontSize={10 * u} textAnchor="middle" className="maplabel">{a.size ?? '?'}{a.attack ? ' ⚔' : ''} · {a.sea.left} R</text>}
-            </g>;
-          }
-          const A = MAP[a.at].center, B = MAP[a.target].center, mid = geoInterpolate(A, B)(0.5) as LL;
-          const [mx, my] = xy(mid);
-          return <g key={a.id} pointerEvents="none"><path d={line(A, B)} fill="none" stroke={color[a.owner]} strokeWidth={3} strokeDasharray="8 5" markerEnd="url(#arrow)" />
-            {onFront(mid) && <text x={mx} y={my - 6 * u} fontSize={11 * u} textAnchor="middle" className="maplabel">{a.size ?? '?'}{a.attack ? ' ⚔' : ''}{a.eta ? ` · ${a.battleRounds > 0 ? 'Kampf ' : ''}${Math.max(0, Math.ceil((a.eta - Date.now()) / 1000))} s` : ''}</text>}</g>;
-        })}
 
         {ports.map(P => {
           const tv = view.territories[P.id]; const lvl = tv?.harbour || tv?.buildings.hafen; if (!lvl) return null;
@@ -159,6 +144,40 @@ export function MapView({ view, selected, onSelect, moveFrom, sailFrom, showNumb
               <text x={5 * u} y={3.6 * u} fontSize={10 * u} textAnchor="middle" fill="#2a1d10" fontWeight="700">{tlabel}</text>
             </g>}
             {pct >= 62 && <text y={36 * u} fontSize={8 * u} textAnchor="middle" className="mapname">{m.name}</text>}
+          </g>;
+        })}
+        {view.armies.map(a => {
+          if (a.sea && MAP[a.sea.port]?.port && MAP[a.target]?.port) {
+            const A = MAP[a.sea.port].port!, B = MAP[a.target].port!, k = 1 - a.sea.left / Math.max(1, a.sea.total);
+            const at = geoInterpolate(A, B)(k) as LL, ahead = geoInterpolate(A, B)(Math.min(1, k + 0.02)) as LL;
+            const [bx, by] = xy(at), [nx, ny] = xy(ahead), show = onFront(at);
+            return <g key={a.id} pointerEvents="none">
+              <path d={line(A, B)} fill="none" stroke={color[a.owner]} strokeWidth={2.5} strokeDasharray={a.attack ? '9 5' : '4 4'} opacity={0.95} markerEnd={`url(#arrow-${a.owner})`} />
+              {show && <g transform={`translate(${bx} ${by}) rotate(${Math.atan2(ny - by, nx - bx) * 180 / Math.PI}) scale(${1.6 * u})`}>{boat('#6b4a2b', color[a.owner])}</g>}
+              {show && <text x={bx} y={by - 14 * u} fontSize={10 * u} textAnchor="middle" className="maplabel">{a.attack ? '⚔️' : '🛡️'} {(a.size ?? 0).toLocaleString('de-CH')} · {a.sea.left} R</text>}
+            </g>;
+          }
+          // where it came from (faded), where it marches (dashed arrow in the owner's colour) and a badge: 🛡️ move, ⚔️ attack, number marching
+          const route = [a.at, ...a.path.filter((id, k) => !(k === 0 && id === a.at))].filter(id => MAP[id]).map(id => MAP[id].center);
+          if (route.length < 2) route.push(MAP[a.target].center);
+          const trail = a.from !== a.at && MAP[a.from] ? line(MAP[a.from].center, MAP[a.at].center) : '';
+          const ahead = path({ type: 'LineString', coordinates: route }) || '';
+          const bpos = geoInterpolate(route[0], route[1])(a.battleRounds > 0 ? 0.25 : 0.5) as LL;
+          const [mx, my] = xy(bpos);
+          const c = color[a.owner] ?? '#9fb0c0';
+          const label = `${(a.size ?? 0).toLocaleString('de-CH')}${a.eta ? ` · ${a.battleRounds > 0 ? 'Kampf ' : ''}${Math.max(0, Math.ceil((a.eta - Date.now()) / 1000))} s` : ''}`;
+          const bw = (label.length * 6.2 + 26) * u;
+          const who = view.players.find(p => p.id === a.owner)?.realm ?? '';
+          return <g key={a.id} pointerEvents="none">
+            {trail && <path d={trail} fill="none" stroke={c} strokeWidth={1.5 + 1.5 * us} strokeOpacity={0.45} strokeLinecap="round" />}
+            <path d={ahead} fill="none" stroke="#0f1720" strokeWidth={3 + 2 * us} strokeOpacity={0.55} strokeLinecap="round" />
+            <path d={ahead} fill="none" stroke={c} strokeWidth={1.5 + 2 * us} strokeDasharray={a.attack ? `${6 * us} ${4 * us}` : `${3 * us} ${3 * us}`} markerEnd={`url(#arrow-${a.owner})`} />
+            {onFront(bpos) && <g transform={`translate(${mx} ${my})`}>
+              <title>{`${who}: ${a.attack ? 'Angriff' : 'Verlegung'} mit ${label}`}</title>
+              <rect x={-bw / 2} y={-8 * u} width={bw} height={16 * u} rx={8 * u} fill={a.attack ? '#3a1210' : '#0f1720'} stroke={c} strokeWidth={2 * u} />
+              <text x={-bw / 2 + 10 * u} y={3.8 * u} fontSize={10 * u} textAnchor="middle">{a.attack ? '⚔️' : '🛡️'}</text>
+              <text x={8 * u} y={3.8 * u} fontSize={10 * u} textAnchor="middle" fill="#fff" fontWeight="700">{label}</text>
+            </g>}
           </g>;
         })}
       </svg>

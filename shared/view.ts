@@ -48,9 +48,10 @@ export function viewFor(w: World, map: GameMap, pid: string | null): WorldView {
       capacity: capacity(w, id), trainLimit: trainLimit(t), taken: t.taken, fleet: vis && t.fleet ? t.fleet : null, harbour: t.buildings.hafen || 0
     };
   }
-  const armies: ArmyView[] = w.armies.filter(a => friends.has(a.owner) || seen.has(a.at)).map(a => {
+  // every move is public (arrow from where it comes, where it goes and how many march); only the kind of troops stays secret
+  const armies: ArmyView[] = w.armies.map(a => {
     const known = friends.has(a.owner);
-    return { id: a.id, owner: a.owner, troops: known ? a.troops : null, size: known || seen.has(a.at) ? total(a.troops) : null, from: a.from, at: a.at, target: a.path[a.path.length - 1] ?? a.at, path: known ? a.path : [], attack: a.attack, battleRounds: a.battleRounds, own: a.owner === pid, sea: a.sea ? (known ? a.sea : { ...a.sea, port: a.sea.port, trans: 0, war: 0 }) : null, eta: w.mode === 'live' && !a.sea && a.nextAt ? (a.battleRounds > 0 ? a.nextAt : liveEta(a)) : null };
+    return { id: a.id, owner: a.owner, troops: known ? a.troops : null, size: total(a.troops), from: a.from, at: a.at, target: a.path[a.path.length - 1] ?? a.at, path: a.path, attack: a.attack, battleRounds: a.battleRounds, own: a.owner === pid, sea: a.sea ? (known ? a.sea : { ...a.sea, port: a.sea.port, trans: 0, war: 0 }) : null, eta: w.mode === 'live' && !a.sea && a.nextAt ? (a.battleRounds > 0 ? a.nextAt : liveEta(a)) : null };
   });
   const log = w.log.filter(e => ended || e.kind === 'welt' || e.kind === 'mission' || (e.kind === 'allianz' && !e.who) || e.who?.some(x => friends.has(x)) || (e.at && seen.has(e.at))).slice(-80);
   const mp = me ? missionProgress(w, map, me.id) : null;
