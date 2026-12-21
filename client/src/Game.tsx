@@ -124,7 +124,7 @@ export function Game({ id, me, onBack }: { id: number; me: Me; onBack: () => voi
                 </div>}
               </div>
             </div>
-            <CityStrip view={view} selected={sel} onShow={show} />
+            <CityStrip view={view} selected={sel} onShow={show} send={send} />
           </div>
           <aside>{sel ? <TerritoryPanel key={sel + (moveFrom ?? '')} view={view} id={sel} send={send} moveFrom={moveFrom} setMoveFrom={f => { setMoveFrom(f); }} /> : <div className="panel"><p className="fine">Klicke ein Gebiet auf der Karte an.</p>{my?.capital && <button className="btn-gold" onClick={() => show(my.capital!)}>Zu meiner Hauptstadt</button>}</div>}</aside>
         </div>

@@ -255,6 +255,15 @@ a.btn-brown { display: inline-flex; align-items: center; text-decoration: none; 
 .citycards { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 10px; margin-top: 8px; }
 .citycard { display: flex; flex-direction: column; gap: 6px; text-align: left; font: inherit; color: inherit; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; cursor: pointer; }
 .citycard:hover { border-color: #44566a; }
+.citycard { cursor: default; }
+.cc-show { display: flex; flex-direction: column; gap: 6px; text-align: left; font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; }
+.cc-recruit { display: flex; flex-direction: column; gap: 6px; border-top: 1px solid var(--line); padding-top: 8px; }
+.cc-units-pick { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; }
+.cc-units-pick button { font: inherit; padding: 4px 0; border-radius: 6px; background: #0f1720; border: 1px solid var(--line); color: inherit; cursor: pointer; }
+.cc-units-pick button.on { border-color: var(--gold); background: #2a2414; }
+.cc-recruit-row { display: flex; gap: 6px; }
+.cc-recruit-row input { flex: 1; min-width: 0; width: 100%; }
+.cc-recruit-row button { padding: 4px 10px; }
 .citycard.on { border-color: var(--gold); }
 .cc-head, .cc-troops { display: flex; justify-content: space-between; align-items: baseline; gap: 6px; }
 .cc-troops b { font-size: 18px; }
