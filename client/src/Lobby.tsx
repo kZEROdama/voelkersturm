@@ -124,7 +124,7 @@ export function Lobby({ me, onOpen, onLogout }: { me: Me; onOpen: (id: number) =
               <div className="grid2">
                 <button type="button" className={'mcard' + (mode === 'normal' ? ' on' : '')} aria-pressed={mode === 'normal'} onClick={() => setMode('normal')}><span className="mtitle">⏳ Normalwelt</span><span>Eine Runde alle 12 Stunden, Rundenende um 8:00 und 20:00. Dauer meist 6 bis 8 Wochen.</span></button>
                 <button type="button" className={'mcard' + (mode === 'fast' ? ' on' : '')} aria-pressed={mode === 'fast'} onClick={() => setMode('fast')}><span className="mtitle">⚡ Schnellwelt</span><span>Eine Runde alle 5 Minuten. Für einen Abend mit Freunden, meist 2 bis 3 Stunden.</span></button>
-                <button type="button" className={'mcard' + (mode === 'live' ? ' on' : '')} aria-pressed={mode === 'live'} onClick={() => setMode('live')}><span className="mtitle">🔴 Livewelt</span><span>Rohstoffe jede Minute, Angriffe werden sofort ausgekämpft. Bauen und Ausbilden dauern Minuten statt Runden.</span></button>
+                <button type="button" className={'mcard' + (mode === 'live' ? ' on' : '')} aria-pressed={mode === 'live'} onClick={() => setMode('live')}><span className="mtitle">🔴 Livewelt</span><span>Rohstoffe jede Minute, Runden von 5 Minuten zum Bauen und Ausbilden. Angriffe starten sofort und marschieren in Echtzeit.</span></button>
               </div>
               <p className="fine">Haben alle ihre Befehle abgegeben («Bereit»), endet die Runde sofort. Allianzen sind ab Runde {MODE[mode].allianceLockRound} fest.</p>
               <h3>Startstädte</h3>

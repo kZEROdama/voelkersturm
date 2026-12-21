@@ -16,7 +16,7 @@ export interface TerritoryView {
 export interface ArmyView { id: string; owner: string; troops: Troops | null; size: number | null; from: string; at: string; target: string; path: string[]; attack: boolean; battleRounds: number; own: boolean; sea: { port: string; trans: number; war: number; left: number; total: number } | null; eta: number | null }
 export interface PlayerView { id: string; realm: string; color: string; alliance: string | null; territories: number; cities: number; stage: number; out: boolean; outReason?: string; ready: boolean; auto: boolean; cpu: boolean; mission: MissionType | null }
 export interface WorldView {
-  world: { id: number; name: string; mode: Mode; status: World['status']; round: number; roundEndsAt: number; dice: [number, number] | null; allianceLocked: boolean; lockRound: number; startCities: number; winner: World['winner']; totalTerritories: number };
+  world: { id: number; name: string; mode: Mode; status: World['status']; round: number; roundEndsAt: number; payoutAt: number | null; dice: [number, number] | null; allianceLocked: boolean; lockRound: number; startCities: number; winner: World['winner']; totalTerritories: number };
   me: null | { id: string; realm: string; color: string; stock: Stock; stage: number; capital: string | null; mission: MissionType; missionText: string; missionValue: number; missionGoal: number; alliance: string | null; retreat: number; ready: boolean; out: boolean; generals: number; generalsFree: number; razed: number; income: Stock };
   players: PlayerView[];
   alliances: { id: string; name: string; members: string[]; invites: string[] }[];
@@ -53,7 +53,7 @@ export function viewFor(w: World, map: GameMap, pid: string | null): WorldView {
   const log = w.log.filter(e => ended || e.kind === 'welt' || e.kind === 'mission' || (e.kind === 'allianz' && !e.who) || e.who?.some(x => friends.has(x)) || (e.at && seen.has(e.at))).slice(-80);
   const mp = me ? missionProgress(w, map, me.id) : null;
   return {
-    world: { id: w.id, name: w.name, mode: w.mode, status: w.status, round: w.round, roundEndsAt: w.roundEndsAt, dice: w.dice, allianceLocked: w.allianceLocked, lockRound: MODE[w.mode].allianceLockRound, startCities: w.startCities, winner: w.winner, totalTerritories: Object.keys(map).length },
+    world: { id: w.id, name: w.name, mode: w.mode, status: w.status, round: w.round, roundEndsAt: w.roundEndsAt, payoutAt: w.mode === 'live' ? w.payoutAt ?? null : null, dice: w.dice, allianceLocked: w.allianceLocked, lockRound: MODE[w.mode].allianceLockRound, startCities: w.startCities, winner: w.winner, totalTerritories: Object.keys(map).length },
     me: me && mp ? { id: me.id, realm: me.realm, color: me.color, stock: me.stock, stage: me.stage, capital: me.capital, mission: me.mission, missionText: mp.text, missionValue: mp.value, missionGoal: mp.goal, alliance: me.alliance, retreat: me.retreat, ready: me.ready, out: me.out, generals: generals(citiesOf(w, me.id).length), generalsFree: generalsFree(w, me.id), razed: me.razed, income: incomeOf(w, map, me.id) } : null,
     players: Object.values(w.players).map(p => ({ id: p.id, realm: p.realm, color: p.color, alliance: p.alliance, territories: ownedBy(w, p.id).length, cities: citiesOf(w, p.id).length, stage: p.stage, out: p.out, outReason: p.outReason, ready: p.ready, auto: p.auto, cpu: !!p.cpu, mission: ended || p.id === pid ? p.mission : null })),
     alliances: Object.values(w.alliances),

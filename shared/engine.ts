@@ -5,7 +5,7 @@ import {
   RES, SIEGE_BREAK, SPEED, STAGE_POWER, START_STOCK, STORAGE_CAP, STRONG_VS, TERRAIN_BONUS, TIMEZONE, TRAIN_PER_ROUND, UNITS, UNIT_COST, UNIT_LABEL,
   WALL_BONUS, generals, stageCost, CITY_LABEL, ROMAN, STAGE_NAMES, MISSIONS,
   SHIPS, BERTHS_PER_LEVEL, SOLDIERS_PER_TRANSPORT, FISH_FOOD, SEA_FACTOR, MAX_SEA_ROUNDS, shipKm, CART_SIZE, CART_MAX_ROUND, CART_BONUS, CART_ROUNDS, RES_LABEL,
-  RES_BUILDING, WERK_BONUS, MINE_PERK, PERK_DISCOUNT, LIVE_STEP_MS, LIVE_BATTLE_MS
+  RES_BUILDING, WERK_BONUS, MINE_PERK, PERK_DISCOUNT, LIVE_STEP_MS, LIVE_BATTLE_MS, LIVE_PAYOUT_MS
 } from './rules';
 import type { Building, MissionType, Mode, Perk, Res, Ship, Stock, Troops, Unit } from './rules';
 import type { Alliance, Army, Fleet, LogEntry, MapTerritory, Order, Player, Territory, World } from './types';
@@ -124,6 +124,7 @@ export function startWorld(w: World, map: GameMap, now: number) {
   w.status = 'running';
   w.round = 1;
   w.roundEndsAt = nextRoundEnd(w.mode, now);
+  if (w.mode === 'live') { w.payoutAt = now + LIVE_PAYOUT_MS; w.payouts = 0; }
   w.log.push({ round: 1, kind: 'welt', text: `Die Welt «${w.name}» beginnt mit ${players.length} Reichen.` });
   runComputers(w, map);
 }
@@ -555,24 +556,42 @@ function harvestWith(w: World, map: GameMap, id: string, hit: boolean): Stock {
   return Object.fromEntries(RES.map(k => [k, Math.round(f * (m.weights[k] || 0) / 100 * (k === m.res ? boost : 1))])) as Stock;
 }
 
-export function resolveRound(w: World, map: GameMap, now: number) {
-  const r = rand(w.seed + w.round * 7919);
-  const round = w.round;
-  const log = (e: Omit<LogEntry, 'round'>) => w.log.push({ round, ...e });
-  const players = Object.values(w.players);
-
-  // 1. production with the dice drawn for this round
+/** Draw the dice and pay every realm its harvest and the catch of its fishing boats. */
+function produce(w: World, map: GameMap, r: () => number) {
   w.dice = drawDice(r);
   for (const [id, t] of Object.entries(w.territories)) {
     if (!t.owner || w.players[t.owner].out) continue;
     const h = harvest(w, map, id), s = w.players[t.owner].stock;
     for (const k of RES) s[k] = Math.min(STORAGE_CAP, s[k] + h[k]);
   }
-  // fishing boats out at sea
   for (const t of Object.values(w.territories)) {
-    if (!t.owner || !t.buildings.fischerei || !t.buildings.hafen || !fleetOf(t).fishing) continue;
+    if (!t.owner || w.players[t.owner].out || !t.buildings.fischerei || !t.buildings.hafen || !fleetOf(t).fishing) continue;
     const s = w.players[t.owner].stock; s.nahrung = Math.min(STORAGE_CAP, s.nahrung + t.buildings.fischerei * FISH_FOOD);
   }
+}
+/** Livewelt: pay out every minute that is due (at most one hour at once). Returns how many payouts happened. */
+export function livePayouts(w: World, map: GameMap, now: number): number {
+  if (w.mode !== 'live' || w.status !== 'running') return 0;
+  if (!w.payoutAt) { w.payoutAt = now + LIVE_PAYOUT_MS; w.payouts = 0; return 1; }
+  let n = 0;
+  while (w.payoutAt <= now && n < 60) {
+    w.payouts = (w.payouts ?? 0) + 1;
+    produce(w, map, rand(w.seed + 104729 + w.payouts * 7919));
+    w.payoutAt += LIVE_PAYOUT_MS;
+    n++;
+  }
+  if (w.payoutAt <= now) w.payoutAt = now + LIVE_PAYOUT_MS; // long pause: skip the rest
+  return n;
+}
+
+export function resolveRound(w: World, map: GameMap, now: number) {
+  const r = rand(w.seed + w.round * 7919);
+  const round = w.round;
+  const log = (e: Omit<LogEntry, 'round'>) => w.log.push({ round, ...e });
+  const players = Object.values(w.players);
+
+  // 1. production with the dice drawn for this round (the Livewelt pays out every minute instead, see payout)
+  if (w.mode !== 'live') produce(w, map, r);
   // upkeep for armies on the move: 1 Nahrung per soldier
   for (const a of w.armies) { const s = w.players[a.owner].stock; s.nahrung = Math.max(0, s.nahrung - Math.round(total(a.troops) * (hasPerk(w, map, a.owner, 'marsch') ? PERK_DISCOUNT : 1))); }
 
@@ -797,6 +816,7 @@ export function tick(w: World, map: GameMap, now: number): number {
   let n = 0;
   let marched = 0;
   if (w.mode === 'live' && w.status === 'running' && w.armies.length) marched += liveMarch(w, map, Math.min(now, w.roundEndsAt));
+  marched += livePayouts(w, map, Math.min(now, w.status === 'running' ? w.roundEndsAt : now));
   while (w.status === 'running' && n < 50) {
     const active = Object.values(w.players).filter(p => !p.out);
     // "all ready" only counts when at least one person plays; computers alone wait for the clock
@@ -806,6 +826,7 @@ export function tick(w: World, map: GameMap, now: number): number {
     resolveRound(w, map, now);
     n++;
     if (w.mode === 'live' && w.status === 'running' && w.armies.length) marched += liveMarch(w, map, Math.min(now, w.roundEndsAt));
+    marched += livePayouts(w, map, Math.min(now, w.roundEndsAt));
   }
   return n + marched; // > 0: the world changed and must be saved
 }

@@ -67,6 +67,8 @@ export interface World {
   status: 'lobby' | 'running' | 'ended';
   round: number; roundEndsAt: number; startCities: number;
   dice: [number, number] | null;
+  /** Livewelt: next resource payout and how many there were. */
+  payoutAt?: number; payouts?: number;
   numbers: Record<string, number>;
   territories: Record<string, Territory>;
   armies: Army[];

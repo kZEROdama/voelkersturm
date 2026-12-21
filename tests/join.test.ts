@@ -86,7 +86,8 @@ describe('live worlds', () => {
     const w = createWorld(4, 'Live', 'live', 21, 1, MAP);
     addPlayer(w, 1, 'Aurelia', 'land'); addPlayer(w, 2, 'Nordwind', 'land');
     startWorld(w, MAP, T0);
-    expect(w.roundEndsAt - T0).toBe(60_000);
+    expect(w.roundEndsAt - T0).toBe(5 * 60_000);
+    expect(w.payoutAt! - T0).toBe(60_000);
     for (const t of Object.values(w.territories)) if (t.owner) { t.owner = null; t.city = 'dorf'; t.troops = noTroops(); }
     const own = (id: string, pid: string, nah: number) => { const t = w.territories[id]; t.owner = pid; t.city = 'stadt'; t.troops = { ...noTroops(), nah }; };
     own('france', 'p1', 500); own('spain', 'p2', 20); own('germany', 'p1', 10);
@@ -110,8 +111,14 @@ describe('live worlds', () => {
     expect(inc.getreide).toBeGreaterThan(0);
     const before = w.players.p1.stock.getreide;
     w.players.p1.ready = true; w.players.p2.ready = true;
-    expect(tick(w, MAP, T0 + 1000)).toBe(0);                   // "ready" does not end a live minute early
-    expect(tick(w, MAP, T0 + 61_000)).toBe(1);
+    expect(tick(w, MAP, T0 + 1000)).toBe(0);                   // "ready" does not end a live round early
+    expect(tick(w, MAP, T0 + 61_000)).toBe(1);                  // one payout after a minute, still round 1
+    expect(w.round).toBe(1);
     expect(w.players.p1.stock.getreide).toBeGreaterThan(before);
+    const mid = w.players.p1.stock.getreide;
+    tick(w, MAP, T0 + 5 * 60_000 + 1000);                       // round ends after 5 minutes, 4 more payouts
+    expect(w.round).toBe(2);
+    expect(w.payouts).toBe(5);
+    expect(w.players.p1.stock.getreide).toBeGreaterThan(mid);
   });
 });

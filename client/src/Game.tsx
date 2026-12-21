@@ -43,7 +43,7 @@ export function Game({ id, me, onBack }: { id: number; me: Me; onBack: () => voi
     return () => clearInterval(t);
   }, [load, view?.world.mode, view?.world.status]);
   useEffect(() => { const t = setInterval(() => setNow(Date.now()), 1000); return () => clearInterval(t); }, []);
-  useEffect(() => { if (view && view.world.status === 'running' && view.world.roundEndsAt - (now + skew.current) < -1500) load(); }, [now]); // round over: fetch the new one
+  useEffect(() => { if (view && view.world.status === 'running' && (view.world.roundEndsAt - (now + skew.current) < -1500 || (view.world.payoutAt && view.world.payoutAt - (now + skew.current) < -1500))) load(); }, [now]); // round over: fetch the new one
   useEffect(() => { if (!toast) return; const t = setTimeout(() => setToast(null), 5000); return () => clearTimeout(t); }, [toast]);
 
   const post = async (url: string, body?: unknown) => {
@@ -72,7 +72,7 @@ export function Game({ id, me, onBack }: { id: number; me: Me; onBack: () => voi
     <div className="game">
       <header className="top">
         <div className="brand" onClick={onBack} role="button" tabIndex={0}><b>VÖLKERSTURM</b><small>Aufstieg der Imperien I</small></div>
-        <div className="worldinfo">{w.name} · {MODE[w.mode].label} · {w.mode === 'live' ? `Minute ${w.round}` : `Runde ${w.round}`}{w.status === 'running' && (w.mode === 'live' ? <> · nächste Ausschüttung in <b className="gold">{countdown(left)}</b></> : <> · endet {w.mode === 'normal' ? `um ${clock(w.roundEndsAt)}, in ` : 'in '}<b className="gold">{countdown(left)}</b></>)}</div>
+        <div className="worldinfo">{w.name} · {MODE[w.mode].label} · Runde {w.round}{w.status === 'running' && <> · endet {w.mode === 'normal' ? `um ${clock(w.roundEndsAt)}, in ` : 'in '}<b className="gold">{countdown(left)}</b></>}{w.status === 'running' && w.payoutAt && <> · Rohstoffe in <b className="gold">{countdown(w.payoutAt - (now + skew.current))}</b></>}</div>
         <div className="spacer" />
         {w.dice && <div className="dice" title="Gezogene Zahlen dieser Runde: Gebiete mit diesen Zahlen ernten voll">🎲 {w.dice[0]} · {w.dice[1]}</div>}
         {my && w.status === 'running' && !my.out && w.mode !== 'live' && <button className={my.ready ? 'btn-teal' : 'btn-gold'} onClick={() => post('ready', { ready: !my.ready })}>{my.ready ? '✓ Bereit' : 'Runde fertig'}</button>}
