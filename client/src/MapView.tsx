@@ -122,6 +122,19 @@ export function MapView({ view, selected, onSelect, moveFrom, sailFrom, showNumb
           const sel = sh.id === selected, target = reachable?.has(sh.id);
           return <path key={sh.id} d={sh.d} fill={fill} fillOpacity={own ? (tv.visible ? 0.9 : 0.6) : 1} stroke={sel ? '#f5e6b8' : target ? '#ffffff' : own && friends.has(tv.owner!) ? '#bff3ea' : '#0d1a26'} strokeWidth={sel ? 2.5 : target ? 1.8 : own && friends.has(tv.owner!) ? 1.1 : 0.6} onClick={() => click(sh.id)} className="land"><title>{MAP[sh.id].name}</title></path>;
         })}
+        {shapes.map(sh => {
+          // walls around the land: the look follows the owner's age (palisade, stone, bastion), a fortress adds towers
+          const tv = view.territories[sh.id]; if (!tv?.wall || !tv.owner) return null;
+          const stage = view.players.find(p => p.id === tv.owner)?.stage ?? 1;
+          const col = stage <= 3 ? '#9a6a3a' : stage <= 7 ? '#d8d0bc' : '#aab4c0';
+          const wv = (stage <= 3 ? 2.2 : stage <= 7 ? 2.8 : 3.4) * Math.min(us, 2.2);
+          return <g key={'w' + sh.id} pointerEvents="none">
+            <path d={sh.d} fill="none" stroke="#1a1208" strokeWidth={wv + 2} strokeLinejoin="round" />
+            <path d={sh.d} fill="none" stroke={col} strokeWidth={wv} strokeLinejoin="round" strokeDasharray={stage <= 3 ? `${1.6 * wv} ${0.6 * wv}` : `${2.4 * wv} ${0.9 * wv}`} />
+            {tv.wall >= 2 && <path d={sh.d} fill="none" stroke={col} strokeWidth={wv * 2.6} strokeLinecap="square" strokeDasharray={`0.01 ${16 * wv}`} />}
+            {tv.wall >= 2 && <path d={sh.d} fill="none" stroke="#1a1208" strokeWidth={wv * 0.9} strokeLinecap="square" strokeDasharray={`0.01 ${16 * wv}`} />}
+          </g>;
+        })}
         <path d={path({ type: 'Sphere' }) || ''} fill="url(#shade)" pointerEvents="none" />
 
 

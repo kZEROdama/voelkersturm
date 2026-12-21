@@ -92,6 +92,7 @@ describe('live worlds', () => {
     const own = (id: string, pid: string, nah: number) => { const t = w.territories[id]; t.owner = pid; t.city = 'stadt'; t.troops = { ...noTroops(), nah }; };
     own('france', 'p1', 500); own('spain', 'p2', 20); own('germany', 'p1', 10);
     w.players.p1.capital = 'france'; w.players.p2.capital = 'spain';
+    w.territories.spain.buildings = { mauer: 1, festung: 1 };
     const r = applyOrder(w, MAP, 'p1', { type: 'move', from: 'france', to: 'spain', troops: { ...noTroops(), nah: 400 } });
     expect(r.ok).toBe(true);
     expect(r.ok && r.text).toMatch(/Ankunft in 30 s/);
@@ -101,6 +102,7 @@ describe('live worlds', () => {
     expect(w.territories.spain.owner).toBe('p2');               // still on the way: Spain can still react
     liveMarch(w, MAP, T0 + 30_000);
     expect(w.territories.spain.owner).toBe('p1');               // arrived and won
+    expect(w.territories.spain.buildings).toEqual({});          // walls and fortress are torn down
     expect(w.armies).toHaveLength(0);
     const m = applyOrder(w, MAP, 'p1', { type: 'move', from: 'france', to: 'germany', troops: { ...noTroops(), nah: 50 } });
     expect(m.ok).toBe(true);

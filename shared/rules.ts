@@ -67,8 +67,8 @@ export const BUILDINGS: Record<Building, { label: string; text: string; max: num
   werk: { label: 'Rohstoffgebäude', text: 'Ein Rohstoffgebäude pro Gebiet. Jede Stufe +25 % auf die Spezialität. Wird das Gebiet erobert, sinkt es um eine Stufe.', max: 5, minStage: 1, stageFor: l => WERK_STAGE[l - 1], cost: l => WERK_COST[l - 1], rounds: l => l },
   stadtrechte: { label: 'Stadtrechte', text: 'Macht aus dem Dorf eine Stadt: 200 Plätze, mehr Ernte, schnellere Ausbildung.', max: 1, minStage: 1, cost: () => ({ holz: 1500, stein: 1200, gold: 500 }), rounds: () => 3, needs: ['dorf'] },
   kaserne: { label: 'Kaserne', text: 'Jede Stufe bildet 50 % mehr Soldaten pro Runde aus.', max: 3, minStage: 1, cost: l => ({ holz: 400 * l, stein: 300 * l, eisen: 200 * l }), rounds: l => l, needs: ['stadt', 'hauptstadt'] },
-  mauer: { label: 'Stadtmauer', text: '+20 % Verteidigung. Ab 5 Belagerungsgeräten wirkungslos.', max: 1, minStage: 2, cost: () => ({ stein: 2000, holz: 500 }), rounds: () => 3 },
-  festung: { label: 'Festung', text: '+40 % Verteidigung und 200 Plätze mehr.', max: 1, minStage: 6, cost: () => ({ stein: 4000, eisen: 1500, gold: 1000 }), rounds: () => 5, needs: ['stadt', 'hauptstadt'] },
+  mauer: { label: 'Stadtmauer', text: '+20 % Verteidigung. Ab 5 Belagerungsgeräten wirkungslos. Wird bei einer Eroberung zerstört.', max: 1, minStage: 2, cost: () => ({ stein: 2000, holz: 500 }), rounds: () => 3 },
+  festung: { label: 'Festung', text: '+40 % Verteidigung und 200 Plätze mehr. Wird bei einer Eroberung zerstört.', max: 1, minStage: 6, cost: () => ({ stein: 4000, eisen: 1500, gold: 1000 }), rounds: () => 5, needs: ['stadt', 'hauptstadt'] },
   hafen: { label: 'Hafen', text: 'Liegeplätze für Schiffe: 5 pro Stufe, höchstens Stufe 5. Nur an der Küste.', max: 5, minStage: 2, cost: l => (l === 1 ? { holz: 1200, stein: 800 } : { holz: (l - 1) * 600 + 600, stein: (l - 1) * 400 + 400 }), rounds: l => (l === 1 ? 2 : l) },
   fischerei: { label: 'Fischerei', text: 'Jede Stufe bringt ein Fischerboot. Boote draußen fangen je 40 Nahrung pro Runde und belegen keine Liegeplätze.', max: 5, minStage: 2, cost: l => FISH_COST[l - 1], rounds: l => l }
 };

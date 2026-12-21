@@ -14,6 +14,8 @@ export interface TerritoryView {
   capacity: number; trainLimit: number; taken: boolean; fleet: Fleet | null;
   /** Harbour level, always visible on the map so everybody knows where ships can land or trade. */
   harbour: number;
+  /** Walls, visible to everybody: 0 none, 1 Stadtmauer, 2 Festung. */
+  wall: number;
 }
 export interface ArmyView { id: string; owner: string; troops: Troops | null; size: number | null; from: string; at: string; target: string; path: string[]; attack: boolean; battleRounds: number; own: boolean; sea: { port: string; trans: number; war: number; left: number; total: number } | null; eta: number | null }
 export interface PlayerView { id: string; realm: string; color: string; alliance: string | null; territories: number; cities: number; stage: number; out: boolean; outReason?: string; ready: boolean; auto: boolean; cpu: boolean; mission: MissionType | null }
@@ -45,7 +47,7 @@ export function viewFor(w: World, map: GameMap, pid: string | null): WorldView {
     territories[id] = {
       owner: t.owner, city: t.city, ruin: t.ruin, number: w.numbers[id] ?? 0, visible: vis,
       troops: vis ? t.troops : null, buildings: vis ? t.buildings : {}, jobs: mine ? t.jobs : [], training: mine ? t.training : {},
-      capacity: capacity(w, id), trainLimit: trainLimit(t), taken: t.taken, fleet: vis && t.fleet ? t.fleet : null, harbour: t.buildings.hafen || 0
+      capacity: capacity(w, id), trainLimit: trainLimit(t), taken: t.taken, fleet: vis && t.fleet ? t.fleet : null, harbour: t.buildings.hafen || 0, wall: t.buildings.festung ? 2 : t.buildings.mauer ? 1 : 0
     };
   }
   // every move is public (arrow from where it comes, where it goes and how many march); only the kind of troops stays secret

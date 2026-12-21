@@ -762,6 +762,7 @@ function conquer(w: World, map: GameMap, a: Army, id: string, log: (e: Omit<LogE
   t.owner = a.owner; t.troops = { ...a.troops }; t.training = {}; t.jobs = [];
   t.taken = !!prev; t.fleet = undefined; // ships in the harbour are lost
   if (t.buildings.werk) { t.buildings.werk--; if (!t.buildings.werk) delete t.buildings.werk; } // the resource building loses a level
+  delete t.buildings.mauer; delete t.buildings.festung; // walls and fortress are torn down, the winner does not get them
   w.armies.splice(w.armies.indexOf(a), 1);
   if (t.city === 'hauptstadt') t.city = 'stadt';
   const betrayal = !!prev && !!p.alliance && w.players[prev].alliance === p.alliance;
