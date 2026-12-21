@@ -2,7 +2,7 @@ import express from 'express';
 import type { NextFunction, Request, Response } from 'express';
 import bcrypt from 'bcryptjs';
 import { randomBytes, randomInt } from 'node:crypto';
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { MAP } from '../shared/map';
 import { addComputer, addPlayer, joinRunning, allianceAction, applyOrder, cancelArmy, createWorld, leaveWorld, removeComputer, startWorld, tick } from '../shared/engine';
@@ -321,7 +321,9 @@ export function createApp(store: Store, opts: { secureCookies?: boolean; cronKey
     return n;
   }
   app.get('/api/cron/tick', wrap(async req => { if (!opts.cronKey || req.query.key !== opts.cronKey) throw new HttpError(403, 'Nein.'); return { worlds: await tickAll() }; }));
-  app.get('/api/health', (_req, res) => { res.json({ ok: true, modes: Object.keys(MODE) }); });
+  // the client's bundle name tells open pages that a new version is out
+  const clientVersion = (() => { try { return readFileSync(path.join(opts.clientDir ?? '', 'index.html'), 'utf8').match(/assets\/(index-[^"]+\.js)/)?.[1] ?? null; } catch { return null; } })();
+  app.get('/api/health', (_req, res) => { res.set('Cache-Control', 'no-store'); res.json({ ok: true, modes: Object.keys(MODE), version: clientVersion }); });
 
   // ---------- client ----------
   if (opts.clientDir && existsSync(opts.clientDir)) {
