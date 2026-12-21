@@ -57,7 +57,7 @@ export type Order =
   | { type: 'raze'; at: string }
   | { type: 'ship'; at: string; ship: Ship }
   | { type: 'fishing'; at: string; on: boolean }
-  | { type: 'sail'; from: string; to: string; troops: Troops; escort: number }
+  | { type: 'sail'; from: string; to: string; troops: Troops; escort: number; trans?: number }
   | { type: 'cart'; to: string; res: Res; n: number };
 export interface Voyage { owner: string; port: string; trans: number; war: number; left: number }
 export interface Cart { id: string; from: string; to: string; res: Res; n: number; left: number }

@@ -69,6 +69,12 @@ export function SailDialog({ view, from, send, close, target, onTarget }: { view
     return Object.fromEntries(UNITS.map(u => [u, Math.floor(all[u] * k)])) as Troops;
   });
   const [escort, setEscort] = useState(0);
+  const [trans, setTrans] = useState(() => Math.max(1, Math.min(fleet.trans, Math.ceil(sum(src.troops as Troops) / SOLDIERS_PER_TRANSPORT))));
+  const cap = trans * SOLDIERS_PER_TRANSPORT;
+  /** Fewer ships: shrink the chosen troops so they still fit on board. */
+  const fit = (p: Troops, c: number): Troops => { const t = sum(p); if (t <= c) return p; const k = c / t; const q = Object.fromEntries(UNITS.map(u => [u, Math.floor(p[u] * k)])) as Troops; let rest = c - sum(q); for (const u of UNITS) { const add = Math.min(rest, p[u] - q[u]); q[u] += add; rest -= add; } return q; };
+  const setShips = (k: number) => { setTrans(k); setPick(fit(pick, k * SOLDIERS_PER_TRANSPORT)); };
+  const maxAll = () => { const all = src.troops as Troops; setPick(fit({ ...all }, cap)); };
   const coasts = useMemo(() => Object.values(MAP).filter(m => m.port && m.id !== from).map(m => ({ id: m.id, name: m.name, rounds: seaRounds(MAP, from, m.id, me.stage), km: seaKm(MAP, from, m.id) }))
     .filter(c => c.rounds <= MAX_SEA_ROUNDS).sort((a, b) => a.km - b.km), [from, me.stage]);
   const [filter, setFilter] = useState('');
@@ -84,7 +90,7 @@ export function SailDialog({ view, from, send, close, target, onTarget }: { view
     fc = combatRound({ troops: pick, mult: stageMult(me.stage) }, { troops: dst.troops, mult: (dst.owner ? stageMult(defStage) : 1) * (1 + bonus) });
   }
   const rounds = target ? seaRounds(MAP, from, target, me.stage) : 0;
-  const go = async () => { if (target && await send({ type: 'sail', from, to: target, troops: pick, escort })) close(); };
+  const go = async () => { if (target && await send({ type: 'sail', from, to: target, troops: pick, escort, trans })) close(); };
   const shown = coasts.filter(c => !filter || c.name.toLowerCase().includes(filter.toLowerCase())).slice(0, 40);
   return (
     <div className="panel">
@@ -100,15 +106,21 @@ export function SailDialog({ view, from, send, close, target, onTarget }: { view
           </button>;
         })}
       </div>
-      {UNITS.map(u => (
-        <label key={u} className="slider">
-          <span>{UNIT_ICON[u]} {UNIT_LABEL[u]}</span>
-          <input type="range" min={0} max={src.troops![u]} value={pick[u]} onChange={e => setPick({ ...pick, [u]: Number(e.target.value) })} />
-          <b>{pick[u]} / {src.troops![u]}</b>
-        </label>
-      ))}
-      <p className={need > fleet.trans ? 'error' : 'fine'}>{fmt(n)} Soldaten brauchen {need} von {fleet.trans} Transportern (je {SOLDIERS_PER_TRANSPORT}).</p>
-      {fleet.war > 0 && <label className="slider"><span>⚔ Begleitschutz</span><input type="range" min={0} max={fleet.war} value={escort} onChange={e => setEscort(Number(e.target.value))} /><b>{escort} / {fleet.war}</b></label>}
+      <h3>Schiffe mitsenden</h3>
+      <label className="slider"><span>⛵ Transporter</span><input type="range" min={fleet.trans ? 1 : 0} max={fleet.trans} value={trans} onChange={e => setShips(Number(e.target.value))} /><b>{trans} / {fleet.trans}</b></label>
+      <label className="slider"><span>⚔ Kriegsschiffe</span><input type="range" min={0} max={fleet.war} value={escort} disabled={!fleet.war} onChange={e => setEscort(Number(e.target.value))} /><b>{escort} / {fleet.war}</b></label>
+      <h3>Truppen an Bord <span className="fine">· {fmt(n)} / {fmt(cap)} (je Transporter {SOLDIERS_PER_TRANSPORT})</span> <button className="link" onClick={maxAll}>Max</button></h3>
+      <div className="cc-bar"><i style={{ width: Math.min(100, n / Math.max(1, cap) * 100) + '%' }} className={n >= cap ? 'full' : ''} /></div>
+      {UNITS.map(u => {
+        const room = Math.min(src.troops![u], pick[u] + Math.max(0, cap - n));
+        return (
+          <label key={u} className="slider">
+            <span>{UNIT_ICON[u]} {UNIT_LABEL[u]}</span>
+            <input type="range" min={0} max={room} value={Math.min(pick[u], room)} disabled={!room} onChange={e => setPick({ ...pick, [u]: Math.min(room, Number(e.target.value)) })} />
+            <b>{pick[u]} / {room}</b>
+          </label>
+        );
+      })}
       {target && <div className="forecast">
         <div><b>{hostile ? 'Landung bei' : 'Übersetzen nach'} {MAP[target].name}</b> · {rounds} {rounds === 1 ? 'Runde' : 'Runden'} auf See</div>
         {fc && <div>Kraft <b>{fmt(fc.pa)}</b> gegen <b>{fmt(fc.pd)}</b> <span className={fc.pa > fc.pd * 1.2 ? 'good' : fc.pa < fc.pd / 1.2 ? 'bad' : 'even'}>{fc.pa > fc.pd * 1.2 ? 'Klarer Vorteil.' : fc.pa < fc.pd / 1.2 ? 'Gegner klar stärker.' : 'Knapp.'}</span></div>}
@@ -117,7 +129,7 @@ export function SailDialog({ view, from, send, close, target, onTarget }: { view
         {ally && <div className="warn">Das ist ein Mitglied deiner Allianz. Ein Angriff ist erlaubt, steht aber als Verrat in der Chronik.</div>}
       </div>}
       <p className="fine">Fahrzeit nach Seeweg (Luftlinie × 1,3). Truppen auf See können nicht kämpfen, bis sie landen. Nach der Landung segeln die Schiffe leer zurück.</p>
-      <div className="row-end"><button className="btn-ghost-dark" onClick={close}>Abbrechen</button><button className="btn-gold" disabled={!target || !n || need > fleet.trans} onClick={go}>{!target ? 'Ziel wählen' : hostile ? 'Landung befehlen' : 'Übersetzen'}</button></div>
+      <div className="row-end"><button className="btn-ghost-dark" onClick={close}>Abbrechen</button><button className="btn-gold" disabled={!target || !n || need > trans || trans > fleet.trans} onClick={go}>{!target ? 'Ziel wählen' : hostile ? 'Landung befehlen' : 'Übersetzen'}</button></div>
     </div>
   );
 }

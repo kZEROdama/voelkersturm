@@ -368,8 +368,8 @@ export function applyOrder(w: World, map: GameMap, pid: string, o: Order): Resul
     if (!t.buildings.hafen) return fail('Übers Meer geht es nur von einem eigenen Hafen aus.');
     if (n <= 0) return fail('Keine Truppen ausgewählt.');
     for (const u of UNITS) if ((o.troops[u] || 0) < 0 || (o.troops[u] || 0) > t.troops[u]) return fail(`So viele ${UNIT_LABEL[u]} stehen nicht in ${map[at].name}.`);
-    const need = Math.ceil(n / SOLDIERS_PER_TRANSPORT);
-    if (need > f.trans) return fail(`Zu wenige Transporter: ${n} Soldaten brauchen ${need}, im Hafen liegen ${f.trans}. Pro Transporter ${SOLDIERS_PER_TRANSPORT} Soldaten.`);
+    const need = Math.max(Math.ceil(n / SOLDIERS_PER_TRANSPORT), Math.floor(o.trans || 0)); // more ships may sail along than needed
+    if (need > f.trans) return fail(`Zu wenige Transporter: ${o.trans ? `${need} gewählt` : `${n} Soldaten brauchen ${need}`}, im Hafen liegen ${f.trans}. Pro Transporter ${SOLDIERS_PER_TRANSPORT} Soldaten.`);
     const escort = Math.max(0, Math.floor(o.escort || 0));
     if (escort > f.war) return fail(`Im Hafen liegen nur ${f.war} Kriegsschiffe.`);
     const dest = map[o.to];

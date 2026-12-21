@@ -50,6 +50,13 @@ describe('harbours and ships', () => {
     run(w, rounds + 1);
     expect(w.territories.france.fleet!.trans).toBe(2); // ships came home
   });
+  it('can send more transporters than needed, never more than docked', () => {
+    const w = setup();
+    w.territories.france.buildings.hafen = 1; w.territories.france.fleet = { trans: 3, war: 0, fishing: true };
+    expect(applyOrder(w, MAP, 'p1', { type: 'sail', from: 'france', to: 'united-kingdom', troops: { ...noTroops(), nah: 50 }, escort: 0, trans: 4 }).ok).toBe(false);
+    expect(applyOrder(w, MAP, 'p1', { type: 'sail', from: 'france', to: 'united-kingdom', troops: { ...noTroops(), nah: 50 }, escort: 0, trans: 2 }).ok).toBe(true);
+    expect(w.territories.france.fleet!.trans).toBe(1);
+  });
   it('defending warships sink transporters unless escorts fight them', () => {
     const w = setup();
     w.territories.france.buildings.hafen = 1; w.territories.france.fleet = { trans: 2, war: 0, fishing: true };
