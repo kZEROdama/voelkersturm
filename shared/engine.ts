@@ -765,7 +765,7 @@ export function resolveRound(w: World, map: GameMap, now: number) {
     if (p.out || p.cpu) continue;
     const idle = now - p.lastSeen;
     if (w.mode === 'normal' && idle > MODE.normal.inactiveMs) { eliminate(w, p, 'inaktiv', log); continue; }
-    if (w.mode !== 'normal' && idle > MODE[w.mode].inactiveMs && !p.auto) { p.auto = true; log({ kind: 'welt', text: `${p.realm} ist nicht mehr da, der Computer übernimmt.`, who: [p.id] }); }
+    // nobody plays for an absent player: the realm simply waits, so the computer cannot spoil the player's plan
   }
   checkWinner(w, map, log);
   w.round++;
@@ -920,9 +920,12 @@ export function tick(w: World, map: GameMap, now: number): number {
   marched += livePayouts(w, map, Math.min(now, w.status === 'running' ? w.roundEndsAt : now));
   while (w.status === 'running' && n < 50) {
     const active = Object.values(w.players).filter(p => !p.out);
+    for (const p of active) if (p.auto && !p.cpu) p.auto = false; // older worlds: the computer no longer plays for absent players
+    // absent players do not hold the round up, but nobody plays for them
+    const away = (p: Player) => !p.cpu && now - p.lastSeen > MODE[w.mode].inactiveMs;
     // "all ready" only counts when at least one person plays; computers alone wait for the clock
-    const people = active.filter(p => !p.cpu && !p.auto);
-    const allReady = w.mode !== 'live' && people.length > 0 && active.every(p => p.ready); // live worlds run by the clock
+    const people = active.filter(p => !p.cpu && !away(p));
+    const allReady = w.mode !== 'live' && people.length > 0 && active.every(p => p.ready || away(p)); // live worlds run by the clock
     if (now < w.roundEndsAt && !allReady) break;
     resolveRound(w, map, now);
     n++;
